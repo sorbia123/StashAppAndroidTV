@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -225,6 +226,7 @@ fun SceneListScreen(
     tagId: String? = null,
     performerId: String? = null,
     refreshSceneId: String? = null,
+    listState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit,
     onSceneClick: (SlimSceneData) -> Unit,
     onPlayAll: (List<SlimSceneData>) -> Unit,
@@ -232,7 +234,6 @@ fun SceneListScreen(
     viewModel: SceneListViewModel = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
-    val listState = rememberLazyListState()
     val firstVisibleIndex = if (state.scenes.isNotEmpty()) listState.firstVisibleItemIndex + 1 else 0
     var showOverflowMenu by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }

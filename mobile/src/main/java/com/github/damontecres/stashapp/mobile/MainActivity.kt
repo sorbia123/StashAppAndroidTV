@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -119,6 +120,9 @@ class MainActivity : ComponentActivity() {
                     var showSettings by remember {
                         mutableStateOf(false)
                     }
+                    val tagListState = rememberLazyListState()
+                    val performerListState = rememberLazyListState()
+                    val playlistListState = rememberLazyListState()
                     val isLocked by isAppLockedState
 
                     when {
@@ -197,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                 password = password,
                                 playlist = null,
                                 tagId = selectedTagId,
+                                listState = tagListState,
                                 onBack = {
                                     selectedTagId = null
                                     selectedTagName = null
@@ -228,6 +233,7 @@ class MainActivity : ComponentActivity() {
                                 password = password,
                                 playlist = null,
                                 performerId = selectedPerformerId,
+                                listState = performerListState,
                                 onBack = {
                                     selectedPerformerId = null
                                     selectedPerformerName = null
@@ -284,6 +290,7 @@ class MainActivity : ComponentActivity() {
                                     password = password,
                                     playlist = selectedPlaylist!!,
                                     refreshSceneId = lastPlayedSceneId,
+                                    listState = playlistListState,
                                     onBack = { selectedPlaylist = null },
                                     onSceneClick = { scene ->
                                         playQueue = listOf(scene)
