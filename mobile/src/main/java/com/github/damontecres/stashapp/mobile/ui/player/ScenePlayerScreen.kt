@@ -147,6 +147,19 @@ fun VideoPlayerContainer(
                     useController = true
                     controllerAutoShow = true
                     controllerHideOnTouch = true
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+
+                    try {
+                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controller)?.setBackgroundColor(android.graphics.Color.argb(40, 0, 0, 0))
+                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_progress)?.let { timeBar ->
+                            val padPx = (12 * ctx.resources.displayMetrics.density).toInt()
+                            timeBar.setPadding(0, padPx, 0, padPx)
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("ScenePlayerScreen", "Failed to customize PlayerView controls", e)
+                    }
+
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
