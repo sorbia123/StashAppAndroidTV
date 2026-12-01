@@ -1,0 +1,789 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.media3.common.util.UnstableApi::class
+)
+
+package com.github.damontecres.stashapp.mobile.ui.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
+import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
+import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
+import com.github.damontecres.stashapp.mobile.ui.player.youtube.YouTubeVideoPlayer
+import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
+import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
+import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
+import com.github.damontecres.stashapp.mobile.util.titleOrFilename
+import kotlinx.coroutines.delay
+import java.time.Instant
+import kotlin.time.Duration.Companion.milliseconds
+
+@Composable
+fun YouTubeScenePlayerScreen(
+    serverUrl: String,
+    apiKey: String,
+    username: String = "",
+    password: String = "",
+    scene: SlimSceneData,
+    playQueue: List<SlimSceneData> = emptyList(),
+    initialIndex: Int = 0,
+    onBack: () -> Unit,
+    viewModel: ScenePlayerViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val state by viewModel.state.collectAsState()
+
+    val effectiveQueue = remember(playQueue, scene) {
+        if (playQueue.isNotEmpty()) playQueue else listOf(scene)
+    }
+
+    var currentIndex by remember(initialIndex, effectiveQueue) {
+        mutableStateOf(initialIndex.coerceIn(0, effectiveQueue.size - 1))
+    }
+
+    val activeScene = effectiveQueue[currentIndex]
+
+    var tagsList by remember(activeScene.id) {
+        mutableStateOf(activeScene.tags.map { it.slimTagData.id to it.slimTagData.name }
+            .toMutableStateList())
+    }
+    var performersList by remember(activeScene.id) {
+        mutableStateOf(activeScene.performers.map { it.id to it.name }.toMutableStateList())
+    }
+
+    var isFullscreen by remember { mutableStateOf(false) }
+    var showOHistoryDialog by remember { mutableStateOf(false) }
+    var showPlayHistoryDialog by remember { mutableStateOf(false) }
+    var showAddTagSheet by remember { mutableStateOf(false) }
+    var showAddPerformerSheet by remember { mutableStateOf(false) }
+    var showDescriptionSheet by remember { mutableStateOf(false) }
+
+    val videoFile = activeScene.files.firstOrNull()?.videoFile
+    val isPortraitVideo = (videoFile?.height ?: 0) > (videoFile?.width ?: 0)
+
+    val sharedPrefs = remember { context.getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE) }
+    val stickyTagDefaults = remember {
+        sharedPrefs.getString("quick_add_tags", "")
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+    }
+
+    val toggleFullscreen: () -> Unit = {
+        isFullscreen = !isFullscreen
+        if (isFullscreen) {
+            if (isPortraitVideo) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    val exoPlayer = remember(context, effectiveQueue) {
+        ExoPlayer.Builder(context).build().apply {
+            val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
+            val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+
+            val mediaSources = effectiveQueue.map { s ->
+                val url = fixStashMediaUrl(s.paths.stream ?: "", serverUrl, apiKey)
+                ProgressiveMediaSource.Factory(dataSourceFactory)
+                    .createMediaSource(MediaItem.fromUri(url))
+            }
+
+            setMediaSources(mediaSources)
+            seekTo(initialIndex.coerceIn(0, effectiveQueue.size - 1), 0)
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    var hasIncrementedPlayCount by remember(activeScene.id) { mutableStateOf(false) }
+    var showPlayRecordedNotice by remember { mutableStateOf(false) }
+    var recordedPlayCount by remember { mutableStateOf(0) }
+    var localPlayCount by remember(activeScene.id) {
+        mutableStateOf(activeScene.play_count ?: activeScene.play_history.size)
+    }
+    var playHistoryList by remember(activeScene.id) {
+        mutableStateOf(activeScene.play_history.toMutableStateList())
+    }
+
+    LaunchedEffect(showPlayRecordedNotice) {
+        if (showPlayRecordedNotice) {
+            delay(2500)
+            showPlayRecordedNotice = false
+        }
+    }
+
+    LaunchedEffect(exoPlayer, activeScene.id) {
+        var accumulatedPlayTime = 0L
+        val sceneDurationMs = (activeScene.files.firstOrNull()?.videoFile?.duration ?: 0.0) * 1000.0
+
+        while (true) {
+            delay(10000.milliseconds)
+            if (exoPlayer.isPlaying) {
+                accumulatedPlayTime += 10000L
+                val currentPos = exoPlayer.currentPosition
+                viewModel.recordSceneActivity(
+                    serverUrl = serverUrl,
+                    apiKey = apiKey,
+                    username = username,
+                    password = password,
+                    sceneId = activeScene.id,
+                    positionMs = currentPos,
+                    durationMs = 10000L
+                )
+
+                val minThreshold = if (sceneDurationMs > 0) (sceneDurationMs * 0.15).toLong().coerceAtMost(30000L) else 15000L
+                if (!hasIncrementedPlayCount && accumulatedPlayTime >= minThreshold) {
+                    hasIncrementedPlayCount = true
+                    viewModel.incrementPlayCount(
+                        serverUrl = serverUrl,
+                        apiKey = apiKey,
+                        username = username,
+                        password = password,
+                        sceneId = activeScene.id,
+                        onSuccess = { count ->
+                            recordedPlayCount = count
+                            localPlayCount = count
+                            playHistoryList.add(Instant.now().toString())
+                            showPlayRecordedNotice = true
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer, activeScene.id) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val newIndex = exoPlayer.currentMediaItemIndex
+                if (newIndex in effectiveQueue.indices && newIndex != currentIndex) {
+                    currentIndex = newIndex
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    val currentPos = exoPlayer.currentPosition
+                    viewModel.recordSceneActivity(
+                        serverUrl = serverUrl,
+                        apiKey = apiKey,
+                        username = username,
+                        password = password,
+                        sceneId = activeScene.id,
+                        positionMs = currentPos,
+                        durationMs = 0L
+                    )
+                    if (!hasIncrementedPlayCount) {
+                        hasIncrementedPlayCount = true
+                        viewModel.incrementPlayCount(
+                            serverUrl = serverUrl,
+                            apiKey = apiKey,
+                            username = username,
+                            password = password,
+                            sceneId = activeScene.id,
+                            onSuccess = { count ->
+                                recordedPlayCount = count
+                                localPlayCount = count
+                                showPlayRecordedNotice = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            viewModel.recordSceneActivity(
+                serverUrl = serverUrl,
+                apiKey = apiKey,
+                username = username,
+                password = password,
+                sceneId = activeScene.id,
+                positionMs = exoPlayer.currentPosition,
+                durationMs = 0L
+            )
+            exoPlayer.removeListener(listener)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            exoPlayer.release()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    BackHandler(enabled = true) {
+        if (isFullscreen) {
+            toggleFullscreen()
+        } else {
+            exoPlayer.release()
+            onBack()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            if (!isFullscreen) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = activeScene.titleOrFilename ?: "YouTube Scene Player",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            exoPlayer.release()
+                            onBack()
+                        }) {
+                            BackArrowIcon()
+                        }
+                    }
+                )
+            }
+        }
+    ) { paddingValues ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (isFullscreen) PaddingValues(0.dp) else paddingValues)
+        ) {
+            if (isFullscreen) {
+                YouTubeVideoPlayer(
+                    exoPlayer = exoPlayer,
+                    title = activeScene.titleOrFilename,
+                    currentIndex = currentIndex,
+                    queueSize = effectiveQueue.size,
+                    isFullscreen = true,
+                    onPrevious = {
+                        if (currentIndex > 0) {
+                            exoPlayer.seekTo(currentIndex - 1, 0)
+                        }
+                    },
+                    onNext = {
+                        if (currentIndex < effectiveQueue.size - 1) {
+                            exoPlayer.seekTo(currentIndex + 1, 0)
+                        }
+                    },
+                    onToggleFullscreen = toggleFullscreen,
+                    onBack = {
+                        toggleFullscreen()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        YouTubeVideoPlayer(
+                            exoPlayer = exoPlayer,
+                            title = activeScene.titleOrFilename,
+                            currentIndex = currentIndex,
+                            queueSize = effectiveQueue.size,
+                            isFullscreen = false,
+                            onPrevious = {
+                                if (currentIndex > 0) {
+                                    exoPlayer.seekTo(currentIndex - 1, 0)
+                                }
+                            },
+                            onNext = {
+                                if (currentIndex < effectiveQueue.size - 1) {
+                                    exoPlayer.seekTo(currentIndex + 1, 0)
+                                }
+                            },
+                            onToggleFullscreen = toggleFullscreen,
+                            onBack = {
+                                exoPlayer.release()
+                                onBack()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Title Row (Clickable -> Opens Description Sheet)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showDescriptionSheet = true },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = activeScene.titleOrFilename ?: "Untitled Scene",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2
+                                )
+                                IconButton(onClick = { showDescriptionSheet = true }) {
+                                    MoreVertIcon()
+                                }
+                            }
+
+                            // Grouped Chips Bar (Resolution, Size, O Count, Play Count in FlowRow)
+                            GroupedMetadataChipsBar(
+                                videoFile = videoFile,
+                                oCount = activeScene.o_counter ?: activeScene.o_history.size,
+                                playCount = localPlayCount,
+                                onOCountClick = { showOHistoryDialog = true },
+                                onPlayCountClick = { showPlayHistoryDialog = true }
+                            )
+
+                            // Tags Section with Sticky Quick-Add Chips
+                            Column {
+                                Text(text = "Tags", style = MaterialTheme.typography.titleMedium)
+
+                                if (stickyTagDefaults.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Quick Add:",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        stickyTagDefaults.forEach { stickyTagName ->
+                                            val isAlreadyAdded =
+                                                tagsList.any { it.second.equals(stickyTagName, ignoreCase = true) }
+                                            FilterChip(
+                                                selected = isAlreadyAdded,
+                                                onClick = {
+                                                    if (!isAlreadyAdded) {
+                                                        viewModel.getOrCreateTag(
+                                                            serverUrl = serverUrl,
+                                                            apiKey = apiKey,
+                                                            username = username,
+                                                            password = password,
+                                                            tagName = stickyTagName,
+                                                            onResult = { id, name ->
+                                                                if (!tagsList.any { it.first == id }) {
+                                                                    tagsList.add(id to name)
+                                                                }
+                                                            }
+                                                        )
+                                                    }
+                                                },
+                                                label = { Text("+ $stickyTagName") }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    tagsList.forEach { (id, name) ->
+                                        InputChip(
+                                            selected = true,
+                                            onClick = { tagsList.removeIf { it.first == id } },
+                                            label = { Text(name) },
+                                            trailingIcon = { Text("✕") }
+                                        )
+                                    }
+                                    FilledIconButton(
+                                        onClick = { showAddTagSheet = true },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Text("+", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
+                            }
+
+                            // Performers Section with Sticky Quick-Add Chips
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(text = "Performers", style = MaterialTheme.typography.titleMedium)
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    performersList.forEach { (id, name) ->
+                                        InputChip(
+                                            selected = true,
+                                            onClick = { performersList.removeIf { it.first == id } },
+                                            label = { Text(name) },
+                                            trailingIcon = { Text("✕") }
+                                        )
+                                    }
+                                    FilledIconButton(
+                                        onClick = { showAddPerformerSheet = true },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Text("+", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sticky Bottom Save Button Container
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    viewModel.updateScene(
+                                        serverUrl = serverUrl,
+                                        apiKey = apiKey,
+                                        username = username,
+                                        password = password,
+                                        sceneId = activeScene.id,
+                                        title = activeScene.title,
+                                        details = activeScene.details,
+                                        rating100 = activeScene.rating100,
+                                        tagIds = tagsList.map { it.first },
+                                        performerIds = performersList.map { it.first },
+                                        onSuccess = {
+                                            // Saved successfully
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.isSaving
+                            ) {
+                                if (state.isSaving) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text("Save Changes")
+                                }
+                            }
+
+                            if (state.saveError != null) {
+                                Text(
+                                    text = "Error: ${state.saveError}",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
+                            if (state.saveSuccess) {
+                                Text(
+                                    text = "Scene saved successfully!",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Visual Cue Toast / Snackbar Notice when Play Count is Recorded
+            if (showPlayRecordedNotice) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 64.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("✓", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Play recorded! Total plays: $recordedPlayCount", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        SceneHistoryDialog(
+            show = showOHistoryDialog,
+            title = "O History (${activeScene.o_history.size})",
+            history = activeScene.o_history,
+            onDismissRequest = { showOHistoryDialog = false }
+        )
+
+        SceneHistoryDialog(
+            show = showPlayHistoryDialog,
+            title = "Play History (${playHistoryList.size})",
+            history = playHistoryList,
+            onDismissRequest = { showPlayHistoryDialog = false }
+        )
+
+        if (showAddTagSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showAddTagSheet = false }
+            ) {
+                var searchInput by remember { mutableStateOf("") }
+                LaunchedEffect(searchInput) {
+                    delay(300.milliseconds)
+                    viewModel.searchTags(serverUrl, apiKey, username, password, searchInput)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text("Add Tag", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        value = searchInput,
+                        onValueChange = { searchInput = it },
+                        label = { Text("Tag Name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (state.tagSuggestions.isNotEmpty()) {
+                        Text("Suggestions", style = MaterialTheme.typography.labelMedium)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            state.tagSuggestions.forEach { suggestion ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (!tagsList.any { it.first == suggestion.id }) {
+                                                tagsList.add(suggestion.id to suggestion.name)
+                                            }
+                                            searchInput = ""
+                                            showAddTagSheet = false
+                                        },
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = suggestion.name,
+                                        modifier = Modifier.padding(12.dp),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (searchInput.isNotBlank()) {
+                                viewModel.getOrCreateTag(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    tagName = searchInput,
+                                    onResult = { id, name ->
+                                        if (!tagsList.any { it.first == id }) {
+                                            tagsList.add(id to name)
+                                        }
+                                        searchInput = ""
+                                        showAddTagSheet = false
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Add Tag")
+                    }
+                }
+            }
+        }
+
+        if (showAddPerformerSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showAddPerformerSheet = false }
+            ) {
+                var searchInput by remember { mutableStateOf("") }
+                LaunchedEffect(searchInput) {
+                    delay(300.milliseconds)
+                    viewModel.searchPerformers(serverUrl, apiKey, username, password, searchInput)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text("Add Performer", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        value = searchInput,
+                        onValueChange = { searchInput = it },
+                        label = { Text("Performer Name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (state.performerSuggestions.isNotEmpty()) {
+                        Text("Suggestions", style = MaterialTheme.typography.labelMedium)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            state.performerSuggestions.forEach { suggestion ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (!performersList.any { it.first == suggestion.id }) {
+                                                performersList.add(suggestion.id to suggestion.name)
+                                            }
+                                            searchInput = ""
+                                            showAddPerformerSheet = false
+                                        },
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = suggestion.name,
+                                        modifier = Modifier.padding(12.dp),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (searchInput.isNotBlank()) {
+                                viewModel.getOrCreatePerformer(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    performerName = searchInput,
+                                    onResult = { id, name ->
+                                        if (!performersList.any { it.first == id }) {
+                                            performersList.add(id to name)
+                                        }
+                                        searchInput = ""
+                                        showAddPerformerSheet = false
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Add Performer")
+                    }
+                }
+            }
+        }
+
+        if (showDescriptionSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showDescriptionSheet = false }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = activeScene.titleOrFilename ?: "Scene Details",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+
+                    if (!activeScene.details.isNullOrBlank()) {
+                        Text(
+                            text = "Description",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = activeScene.details,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        HorizontalDivider()
+                    }
+
+                    if (videoFile != null) {
+                        Text(
+                            text = "File Metadata",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Path: ${videoFile.path}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "Size: ${formatBytes(videoFile.size)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "Modified: ${parseTimeToString(videoFile.mod_time) ?: videoFile.mod_time.toString()}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "Codec: ${videoFile.video_codec ?: "N/A"} / ${videoFile.audio_codec ?: "N/A"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "Resolution: ${videoFile.width}x${videoFile.height}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

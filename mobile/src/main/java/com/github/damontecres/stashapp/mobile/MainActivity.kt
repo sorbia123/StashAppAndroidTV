@@ -22,6 +22,7 @@ import com.github.damontecres.stashapp.mobile.ui.onboarding.PinSetupScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.PinUnlockScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.ServerSetupScreen
 import com.github.damontecres.stashapp.mobile.ui.player.ScenePlayerScreen
+import com.github.damontecres.stashapp.mobile.ui.player.YouTubeScenePlayerScreen
 import com.github.damontecres.stashapp.mobile.ui.settings.SettingsScreen
 import com.github.damontecres.stashapp.mobile.ui.settings.TagManagerScreen
 import com.github.damontecres.stashapp.mobile.ui.settings.PerformerManagerScreen
@@ -175,19 +176,36 @@ class MainActivity : ComponentActivity() {
                                 selectedScene = null
                                 playQueue = emptyList()
                             }
-                            ScenePlayerScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                scene = selectedScene!!,
-                                playQueue = playQueue,
-                                initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                onBack = {
-                                    selectedScene = null
-                                    playQueue = emptyList()
-                                }
-                            )
+                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                            if (useYouTubePlayer) {
+                                YouTubeScenePlayerScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    scene = selectedScene!!,
+                                    playQueue = playQueue,
+                                    initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
+                                    onBack = {
+                                        selectedScene = null
+                                        playQueue = emptyList()
+                                    }
+                                )
+                            } else {
+                                ScenePlayerScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    scene = selectedScene!!,
+                                    playQueue = playQueue,
+                                    initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
+                                    onBack = {
+                                        selectedScene = null
+                                        playQueue = emptyList()
+                                    }
+                                )
+                            }
                         }
                         selectedTagId != null -> {
                             BackHandler(enabled = true) {

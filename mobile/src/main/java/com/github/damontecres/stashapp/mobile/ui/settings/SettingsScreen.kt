@@ -42,6 +42,7 @@ fun SettingsScreen(
     var currentPin by remember { mutableStateOf(sharedPrefs.getString("pin_code", null)) }
     var selectedTheme by remember { mutableStateOf(currentTheme) }
     var autoPlayPreviews by remember { mutableStateOf(sharedPrefs.getBoolean("auto_play_video_previews", true)) }
+    var useYouTubePlayer by remember { mutableStateOf(sharedPrefs.getBoolean("use_youtube_player", true)) }
     var dialogState by remember { mutableStateOf(PinDialogState.NONE) }
 
     var pinInput by remember { mutableStateOf("") }
@@ -98,6 +99,40 @@ fun SettingsScreen(
                         onCheckedChange = { checked ->
                             autoPlayPreviews = checked
                             sharedPrefs.edit().putBoolean("auto_play_video_previews", checked).apply()
+                        }
+                    )
+                }
+            }
+
+            // YouTube Media Player Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "YouTube Media Player",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Use YouTube-style player with double-tap seek (±10s), red timeline scrubber, and speed controls",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = useYouTubePlayer,
+                        onCheckedChange = { checked ->
+                            useYouTubePlayer = checked
+                            sharedPrefs.edit().putBoolean("use_youtube_player", checked).apply()
                         }
                     )
                 }

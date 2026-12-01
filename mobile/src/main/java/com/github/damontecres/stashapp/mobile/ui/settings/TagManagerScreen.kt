@@ -71,7 +71,7 @@ fun TagManagerScreen(
 
     // Quick-Add Tags state
     var quickAddTagsString by remember {
-        mutableStateOf(sharedPrefs.getString("quick_add_tags", "archive,desi,foreigner") ?: "archive,desi,foreigner")
+        mutableStateOf(sharedPrefs.getString("quick_add_tags", "") ?: "")
     }
     val quickAddTags = remember(quickAddTagsString) {
         quickAddTagsString.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableStateList()

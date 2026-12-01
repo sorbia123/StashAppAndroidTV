@@ -458,11 +458,11 @@ fun ScenePlayerScreen(
 
     val sharedPrefs = remember { context.getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE) }
     val stickyTagDefaults = remember {
-        sharedPrefs.getString("quick_add_tags", "archive,desi,foreigner")
+        sharedPrefs.getString("quick_add_tags", "")
             ?.split(",")
             ?.map { it.trim() }
             ?.filter { it.isNotBlank() }
-            ?: listOf("archive", "desi", "foreigner")
+            ?: emptyList()
     }
 
     val toggleFullscreen: () -> Unit = {
@@ -723,41 +723,43 @@ fun ScenePlayerScreen(
                             Column() {
                                 Text(text = "Tags", style = MaterialTheme.typography.titleMedium)
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Quick Add:",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    stickyTagDefaults.forEach { stickyTagName ->
-                                        val isAlreadyAdded =
-                                            tagsList.any { it.second.equals(stickyTagName, ignoreCase = true) }
-                                        FilterChip(
-                                            selected = isAlreadyAdded,
-                                            onClick = {
-                                                if (!isAlreadyAdded) {
-                                                    viewModel.getOrCreateTag(
-                                                        serverUrl = serverUrl,
-                                                        apiKey = apiKey,
-                                                        username = username,
-                                                        password = password,
-                                                        tagName = stickyTagName,
-                                                        onResult = { id, name ->
-                                                            if (!tagsList.any { it.first == id }) {
-                                                                tagsList.add(id to name)
-                                                            }
-                                                        }
-                                                    )
-                                                }
-                                            },
-                                            label = { Text("+ $stickyTagName") }
+                                if (stickyTagDefaults.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Quick Add:",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        stickyTagDefaults.forEach { stickyTagName ->
+                                            val isAlreadyAdded =
+                                                tagsList.any { it.second.equals(stickyTagName, ignoreCase = true) }
+                                            FilterChip(
+                                                selected = isAlreadyAdded,
+                                                onClick = {
+                                                    if (!isAlreadyAdded) {
+                                                        viewModel.getOrCreateTag(
+                                                            serverUrl = serverUrl,
+                                                            apiKey = apiKey,
+                                                            username = username,
+                                                            password = password,
+                                                            tagName = stickyTagName,
+                                                            onResult = { id, name ->
+                                                                if (!tagsList.any { it.first == id }) {
+                                                                    tagsList.add(id to name)
+                                                                }
+                                                            }
+                                                        )
+                                                    }
+                                                },
+                                                label = { Text("+ $stickyTagName") }
+                                            )
+                                        }
                                     }
                                 }
 
