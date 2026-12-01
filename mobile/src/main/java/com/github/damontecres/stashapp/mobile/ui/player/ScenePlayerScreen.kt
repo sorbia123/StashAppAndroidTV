@@ -159,9 +159,7 @@ fun VideoPlayerContainer(
             factory = { ctx ->
                 val playerView = PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = true
-                    controllerAutoShow = true
-                    controllerHideOnTouch = true
+                    useController = false
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
 
