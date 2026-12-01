@@ -121,21 +121,6 @@ fun VideoPlayerContainer(
     var seekJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
-    var currentPositionMs by remember { mutableStateOf(0L) }
-    var durationMs by remember { mutableStateOf(0L) }
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekPositionMs by remember { mutableStateOf(0L) }
-
-    LaunchedEffect(exoPlayer) {
-        while (true) {
-            if (!isSeeking) {
-                currentPositionMs = exoPlayer.currentPosition
-                durationMs = exoPlayer.duration.coerceAtLeast(0L)
-            }
-            delay(200)
-        }
-    }
-
     Box(
         modifier = modifier.pointerInput(isFullscreen) {
             var totalDragY = 0f
@@ -159,14 +144,16 @@ fun VideoPlayerContainer(
             factory = { ctx ->
                 val playerView = PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = false
+                    useController = true
+                    controllerAutoShow = true
+                    controllerHideOnTouch = true
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
 
                     try {
-                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controller)?.setBackgroundColor(android.graphics.Color.argb(40, 0, 0, 0))
+                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controller)?.setBackgroundColor(android.graphics.Color.argb(30, 0, 0, 0))
                         findViewById<android.view.View>(androidx.media3.ui.R.id.exo_progress)?.let { timeBar ->
-                            val padPx = (12 * ctx.resources.displayMetrics.density).toInt()
+                            val padPx = (16 * ctx.resources.displayMetrics.density).toInt()
                             timeBar.setPadding(0, padPx, 0, padPx)
                         }
                     } catch (e: Exception) {
@@ -378,100 +365,6 @@ fun VideoPlayerContainer(
                 .background(Color.Black.copy(alpha = 0.65f), shape = MaterialTheme.shapes.small)
         ) {
             FullscreenIcon(isFullscreen = isFullscreen)
-        }
-
-        // Custom Touch-Friendly Compose Slider Overlay (YouTube Style: mini player vs fullscreen layout)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            if (!isFullscreen) {
-                // Mini player mode: Time above, seekbar at the bottom
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = parseTimeToString(if (isSeeking) seekPositionMs else currentPositionMs) ?: "0:00",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    Text(
-                        text = parseTimeToString(durationMs) ?: "0:00",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-
-                Slider(
-                    value = if (isSeeking) seekPositionMs.toFloat() else currentPositionMs.toFloat(),
-                    onValueChange = { newValue ->
-                        isSeeking = true
-                        seekPositionMs = newValue.toLong()
-                    },
-                    onValueChangeFinished = {
-                        exoPlayer.seekTo(seekPositionMs)
-                        isSeeking = false
-                    },
-                    valueRange = 0f..(if (durationMs > 0f) durationMs.toFloat() else 1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(24.dp)
-                )
-            } else {
-                // Fullscreen mode: Seekbar first, then time below it
-                Slider(
-                    value = if (isSeeking) seekPositionMs.toFloat() else currentPositionMs.toFloat(),
-                    onValueChange = { newValue ->
-                        isSeeking = true
-                        seekPositionMs = newValue.toLong()
-                    },
-                    onValueChangeFinished = {
-                        exoPlayer.seekTo(seekPositionMs)
-                        isSeeking = false
-                    },
-                    valueRange = 0f..(if (durationMs > 0f) durationMs.toFloat() else 1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(24.dp)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = parseTimeToString(if (isSeeking) seekPositionMs else currentPositionMs) ?: "0:00",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    Text(
-                        text = parseTimeToString(durationMs) ?: "0:00",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
         }
     }
 }
