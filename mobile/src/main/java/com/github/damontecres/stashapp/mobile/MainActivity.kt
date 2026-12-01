@@ -166,55 +166,108 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                        showOAnalytics -> {
+                        selectedScene != null -> {
                             BackHandler(enabled = true) {
-                                if (selectedScene != null) {
+                                selectedScene = null
+                                playQueue = emptyList()
+                            }
+                            ScenePlayerScreen(
+                                serverUrl = serverUrl,
+                                apiKey = apiKey,
+                                username = username,
+                                password = password,
+                                scene = selectedScene!!,
+                                playQueue = playQueue,
+                                initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
+                                onBack = {
                                     selectedScene = null
                                     playQueue = emptyList()
-                                } else {
-                                    showOAnalytics = false
                                 }
+                            )
+                        }
+                        selectedTagId != null -> {
+                            BackHandler(enabled = true) {
+                                selectedTagId = null
+                                selectedTagName = null
                             }
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                OCountDashboardScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    onNavigateBack = { showOAnalytics = false },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    }
-                                )
-
-                                if (selectedScene != null) {
-                                    ScenePlayerScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        scene = selectedScene!!,
-                                        playQueue = playQueue,
-                                        initialIndex = 0,
-                                        onBack = {
-                                            selectedScene = null
-                                            playQueue = emptyList()
-                                        }
-                                    )
+                            SceneListScreen(
+                                serverUrl = serverUrl,
+                                apiKey = apiKey,
+                                username = username,
+                                password = password,
+                                playlist = null,
+                                tagId = selectedTagId,
+                                onBack = {
+                                    selectedTagId = null
+                                    selectedTagName = null
+                                },
+                                onSceneClick = { scene ->
+                                    playQueue = listOf(scene)
+                                    selectedScene = scene
+                                },
+                                onPlayAll = { scenes ->
+                                    playQueue = scenes
+                                    scenes.firstOrNull()?.let { selectedScene = it }
+                                },
+                                onPlayRandom = { scenes ->
+                                    val shuffled = scenes.shuffled()
+                                    playQueue = shuffled
+                                    shuffled.firstOrNull()?.let { selectedScene = it }
                                 }
+                            )
+                        }
+                        selectedPerformerId != null -> {
+                            BackHandler(enabled = true) {
+                                selectedPerformerId = null
+                                selectedPerformerName = null
                             }
+                            SceneListScreen(
+                                serverUrl = serverUrl,
+                                apiKey = apiKey,
+                                username = username,
+                                password = password,
+                                playlist = null,
+                                performerId = selectedPerformerId,
+                                onBack = {
+                                    selectedPerformerId = null
+                                    selectedPerformerName = null
+                                },
+                                onSceneClick = { scene ->
+                                    playQueue = listOf(scene)
+                                    selectedScene = scene
+                                },
+                                onPlayAll = { scenes ->
+                                    playQueue = scenes
+                                    scenes.firstOrNull()?.let { selectedScene = it }
+                                },
+                                onPlayRandom = { scenes ->
+                                    val shuffled = scenes.shuffled()
+                                    playQueue = shuffled
+                                    shuffled.firstOrNull()?.let { selectedScene = it }
+                                }
+                            )
+                        }
+                        showOAnalytics -> {
+                            BackHandler(enabled = true) {
+                                showOAnalytics = false
+                            }
+                            OCountDashboardScreen(
+                                serverUrl = serverUrl,
+                                apiKey = apiKey,
+                                username = username,
+                                password = password,
+                                onNavigateBack = { showOAnalytics = false },
+                                onSceneClick = { scene ->
+                                    playQueue = listOf(scene)
+                                    selectedScene = scene
+                                }
+                            )
                         }
                         showPlaylists -> {
                             var lastPlayedSceneId by remember { mutableStateOf<String?>(null) }
 
                             BackHandler(enabled = true) {
                                 when {
-                                    selectedScene != null -> {
-                                        lastPlayedSceneId = selectedScene?.id
-                                        selectedScene = null
-                                        playQueue = emptyList()
-                                    }
                                     selectedPlaylist != null -> {
                                         selectedPlaylist = null
                                     }
@@ -223,7 +276,30 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            if (selectedPlaylist != null) {
+                                SceneListScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    playlist = selectedPlaylist!!,
+                                    refreshSceneId = lastPlayedSceneId,
+                                    onBack = { selectedPlaylist = null },
+                                    onSceneClick = { scene ->
+                                        playQueue = listOf(scene)
+                                        selectedScene = scene
+                                    },
+                                    onPlayAll = { scenes ->
+                                        playQueue = scenes
+                                        scenes.firstOrNull()?.let { selectedScene = it }
+                                    },
+                                    onPlayRandom = { scenes ->
+                                        val shuffled = scenes.shuffled()
+                                        playQueue = shuffled
+                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    }
+                                )
+                            } else {
                                 SceneHomeScreen(
                                     serverUrl = serverUrl,
                                     apiKey = apiKey,
@@ -234,48 +310,6 @@ class MainActivity : ComponentActivity() {
                                         selectedPlaylist = playlist
                                     }
                                 )
-
-                                if (selectedPlaylist != null) {
-                                    SceneListScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        playlist = selectedPlaylist!!,
-                                        refreshSceneId = lastPlayedSceneId,
-                                        onBack = { selectedPlaylist = null },
-                                        onSceneClick = { scene ->
-                                            playQueue = listOf(scene)
-                                            selectedScene = scene
-                                        },
-                                        onPlayAll = { scenes ->
-                                            playQueue = scenes
-                                            scenes.firstOrNull()?.let { selectedScene = it }
-                                        },
-                                        onPlayRandom = { scenes ->
-                                            val shuffled = scenes.shuffled()
-                                            playQueue = shuffled
-                                            shuffled.firstOrNull()?.let { selectedScene = it }
-                                        }
-                                    )
-                                }
-
-                                if (selectedScene != null) {
-                                    ScenePlayerScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        scene = selectedScene!!,
-                                        playQueue = playQueue,
-                                        initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                        onBack = {
-                                            lastPlayedSceneId = selectedScene?.id
-                                            selectedScene = null
-                                            playQueue = emptyList()
-                                        }
-                                    )
-                                }
                             }
                         }
                         showSettings -> {
@@ -298,55 +332,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                        selectedTagId != null -> {
-                            BackHandler(enabled = true) {
-                                selectedTagId = null
-                                selectedTagName = null
-                            }
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                SceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    tagId = selectedTagId,
-                                    onBack = {
-                                        selectedTagId = null
-                                        selectedTagName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
-                                    }
-                                )
-
-                                if (selectedScene != null) {
-                                    ScenePlayerScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        scene = selectedScene!!,
-                                        playQueue = playQueue,
-                                        initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                        onBack = {
-                                            selectedScene = null
-                                            playQueue = emptyList()
-                                        }
-                                    )
-                                }
-                            }
-                        }
                         showTagManager -> {
                             BackHandler(enabled = true) {
                                 showTagManager = false
@@ -362,55 +347,6 @@ class MainActivity : ComponentActivity() {
                                     selectedTagName = tagName
                                 }
                             )
-                        }
-                        selectedPerformerId != null -> {
-                            BackHandler(enabled = true) {
-                                selectedPerformerId = null
-                                selectedPerformerName = null
-                            }
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                SceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    performerId = selectedPerformerId,
-                                    onBack = {
-                                        selectedPerformerId = null
-                                        selectedPerformerName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
-                                    }
-                                )
-
-                                if (selectedScene != null) {
-                                    ScenePlayerScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        scene = selectedScene!!,
-                                        playQueue = playQueue,
-                                        initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                        onBack = {
-                                            selectedScene = null
-                                            playQueue = emptyList()
-                                        }
-                                    )
-                                }
-                            }
                         }
                         showPerformerManager -> {
                             BackHandler(enabled = true) {
