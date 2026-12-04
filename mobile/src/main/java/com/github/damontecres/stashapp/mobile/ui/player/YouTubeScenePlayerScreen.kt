@@ -114,13 +114,9 @@ fun YouTubeScenePlayerScreen(
     val toggleFullscreen: () -> Unit = {
         isFullscreen = !isFullscreen
         if (isFullscreen) {
-            if (isPortraitVideo) {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         } else {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -156,6 +152,16 @@ fun YouTubeScenePlayerScreen(
         if (showPlayRecordedNotice) {
             delay(2500)
             showPlayRecordedNotice = false
+        }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            delay(250.milliseconds)
+            val newIdx = exoPlayer.currentMediaItemIndex
+            if (newIdx in effectiveQueue.indices && newIdx != currentIndex) {
+                currentIndex = newIdx
+            }
         }
     }
 
@@ -271,7 +277,7 @@ fun YouTubeScenePlayerScreen(
 
     Scaffold(
         topBar = {
-            if (!isFullscreen) {
+            if (!isFullscreen && effectiveQueue.size <= 1) {
                 TopAppBar(
                     title = {
                         Text(
@@ -295,7 +301,7 @@ fun YouTubeScenePlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(if (isFullscreen) PaddingValues(0.dp) else paddingValues)
+                .padding(if (isFullscreen || effectiveQueue.size > 1) PaddingValues(0.dp) else paddingValues)
         ) {
             if (isFullscreen) {
                 YouTubeVideoPlayer(
@@ -323,6 +329,7 @@ fun YouTubeScenePlayerScreen(
             } else if (effectiveQueue.size > 1) {
                 YouTubePlaylistPlayerScreen(
                     playlist = youtubeVideoItems,
+                    playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
                     modifier = Modifier.fillMaxSize()
                 )
