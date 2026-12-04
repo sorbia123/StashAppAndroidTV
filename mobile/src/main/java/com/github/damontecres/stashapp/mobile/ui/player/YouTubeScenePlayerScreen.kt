@@ -313,7 +313,7 @@ fun YouTubeScenePlayerScreen(
                     ) {
                         YouTubeVideoPlayer(
                             exoPlayer = exoPlayer,
-                            title = activeScene.titleOrFilename,
+                            title = null,
                             currentIndex = currentIndex,
                             queueSize = effectiveQueue.size,
                             isFullscreen = false,
