@@ -32,7 +32,7 @@ import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
 import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
-import com.github.damontecres.stashapp.mobile.ui.player.youtube.YouTubeVideoPlayer
+import com.youtubeplayer.YouTubeVideoPlayer
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
@@ -297,7 +297,7 @@ fun YouTubeScenePlayerScreen(
                             exoPlayer.seekTo(currentIndex + 1, 0)
                         }
                     },
-                    onToggleFullscreen = toggleFullscreen,
+                    onToggleFullscreen = { _: Boolean -> toggleFullscreen() },
                     onBack = {
                         toggleFullscreen()
                     },
@@ -327,7 +327,7 @@ fun YouTubeScenePlayerScreen(
                                     exoPlayer.seekTo(currentIndex + 1, 0)
                                 }
                             },
-                            onToggleFullscreen = toggleFullscreen,
+                            onToggleFullscreen = { _: Boolean -> toggleFullscreen() },
                             onBack = {
                                 exoPlayer.release()
                                 onBack()

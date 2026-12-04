@@ -33,7 +33,7 @@ android {
 
     defaultConfig {
         applicationId = "com.github.damontecres.stashapp.mobile"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
@@ -114,6 +114,7 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.previewseekbar)
     implementation(libs.previewseekbar.media3)
+    implementation("com.github.saravana-git:compose-youtube-video-player:1.0.0-alpha1")
     implementation(libs.androidx.constraintlayout)
 
     implementation(libs.zoomlayout)
