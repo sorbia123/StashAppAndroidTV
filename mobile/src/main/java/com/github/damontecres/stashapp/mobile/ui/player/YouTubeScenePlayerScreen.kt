@@ -35,6 +35,7 @@ import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
 import com.youtubeplayer.YouTubeVideoPlayer
 import com.youtubeplayer.YouTubePlaylistPlayerScreen
 import com.youtubeplayer.YouTubeVideoItem
+import com.youtubeplayer.FullscreenOrientation
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
@@ -310,6 +311,7 @@ fun YouTubeScenePlayerScreen(
                     currentIndex = currentIndex,
                     queueSize = effectiveQueue.size,
                     isFullscreen = true,
+                    fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
                     onPrevious = {
                         if (currentIndex > 0) {
                             exoPlayer.seekTo(currentIndex - 1, 0)
@@ -331,6 +333,7 @@ fun YouTubeScenePlayerScreen(
                     playlist = youtubeVideoItems,
                     playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
+                    fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -347,6 +350,7 @@ fun YouTubeScenePlayerScreen(
                             currentIndex = currentIndex,
                             queueSize = effectiveQueue.size,
                             isFullscreen = false,
+                            fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
                             onPrevious = {
                                 if (currentIndex > 0) {
                                     exoPlayer.seekTo(currentIndex - 1, 0)
