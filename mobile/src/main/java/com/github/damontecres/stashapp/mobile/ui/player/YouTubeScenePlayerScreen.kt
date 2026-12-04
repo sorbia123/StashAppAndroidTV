@@ -33,6 +33,8 @@ import com.github.damontecres.stashapp.mobile.net.StashMobileClient
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
 import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
 import com.youtubeplayer.YouTubeVideoPlayer
+import com.youtubeplayer.YouTubePlaylistPlayerScreen
+import com.youtubeplayer.YouTubeVideoItem
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
@@ -66,6 +68,21 @@ fun YouTubeScenePlayerScreen(
     }
 
     val activeScene = effectiveQueue[currentIndex]
+
+    val youtubeVideoItems = remember(effectiveQueue, serverUrl, apiKey) {
+        effectiveQueue.map { s ->
+            val url = fixStashMediaUrl(s.paths.stream ?: "", serverUrl, apiKey)
+            val durationSec = (s.files.firstOrNull()?.videoFile?.duration ?: 0.0).toLong()
+            val durationLabel = formatBytes(durationSec) // or formatted time
+            YouTubeVideoItem(
+                id = s.id,
+                title = s.titleOrFilename ?: "Untitled Scene",
+                subtitle = s.performers.joinToString { it.name },
+                mediaUri = url,
+                durationLabel = durationLabel
+            )
+        }
+    }
 
     var tagsList by remember(activeScene.id) {
         mutableStateOf(activeScene.tags.map { it.slimTagData.id to it.slimTagData.name }
@@ -301,6 +318,12 @@ fun YouTubeScenePlayerScreen(
                     onBack = {
                         toggleFullscreen()
                     },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (effectiveQueue.size > 1) {
+                YouTubePlaylistPlayerScreen(
+                    playlist = youtubeVideoItems,
+                    initialIndex = currentIndex,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
