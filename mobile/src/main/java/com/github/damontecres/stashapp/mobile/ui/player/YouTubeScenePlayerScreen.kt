@@ -36,6 +36,7 @@ import com.youtubeplayer.YouTubeVideoPlayer
 import com.youtubeplayer.YouTubePlaylistPlayerScreen
 import com.youtubeplayer.YouTubeVideoItem
 import com.youtubeplayer.FullscreenOrientation
+import com.youtubeplayer.YouTubePlayerCache
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
@@ -121,22 +122,35 @@ fun YouTubeScenePlayerScreen(
         }
     }
 
-    val exoPlayer = remember(context, effectiveQueue) {
-        ExoPlayer.Builder(context).build().apply {
-            val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
-            val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+    val cachedDataSourceFactory = remember(context, apiKey, username, password) {
+        val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
+        val baseFactory = OkHttpDataSource.Factory(okHttpClient)
+        YouTubePlayerCache.createCachedDataSourceFactory(context, baseFactory)
+    }
 
-            val mediaSources = effectiveQueue.map { s ->
-                val url = fixStashMediaUrl(s.paths.stream ?: "", serverUrl, apiKey)
-                ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(url))
+    val exoPlayer = remember(context, effectiveQueue, cachedDataSourceFactory) {
+        val fastLoadControl = YouTubePlayerCache.createFastStartLoadControl(
+            bufferForPlaybackMs = 250,
+            bufferForPlaybackAfterRebufferMs = 1_000,
+            minBufferMs = 15_000,
+            maxBufferMs = 50_000
+        )
+
+        ExoPlayer.Builder(context)
+            .setLoadControl(fastLoadControl)
+            .build()
+            .apply {
+                val mediaSources = effectiveQueue.map { s ->
+                    val url = fixStashMediaUrl(s.paths.stream ?: "", serverUrl, apiKey)
+                    ProgressiveMediaSource.Factory(cachedDataSourceFactory)
+                        .createMediaSource(MediaItem.fromUri(url))
+                }
+
+                setMediaSources(mediaSources)
+                seekTo(initialIndex.coerceIn(0, effectiveQueue.size - 1), 0)
+                prepare()
+                playWhenReady = true
             }
-
-            setMediaSources(mediaSources)
-            seekTo(initialIndex.coerceIn(0, effectiveQueue.size - 1), 0)
-            prepare()
-            playWhenReady = true
-        }
     }
 
     var hasIncrementedPlayCount by remember(activeScene.id) { mutableStateOf(false) }
@@ -334,6 +348,7 @@ fun YouTubeScenePlayerScreen(
                     playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
                     fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
+                    prefetchCacheDataSourceFactory = cachedDataSourceFactory,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
