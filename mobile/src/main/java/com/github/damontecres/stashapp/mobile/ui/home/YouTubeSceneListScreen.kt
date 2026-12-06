@@ -203,27 +203,46 @@ fun YouTubeSceneListScreen(
         },
         thumbnailTopStartOverlay = { item, _ ->
             val scene = state.scenes.find { it.id == item.id }
-            val height = scene?.files?.firstOrNull()?.videoFile?.height
-            val res = formatResolution(height)
-            if (res.isNotBlank()) {
+            val playCount = scene?.play_count ?: scene?.play_history?.size ?: 0
+            if (playCount > 0) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.75f),
                     shape = MaterialTheme.shapes.extraSmall,
                     modifier = Modifier.padding(6.dp)
                 ) {
-                    Text(
-                        text = res,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        EyeIcon(color = Color.White)
+                        Text(
+                            text = "$playCount",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
         },
         thumbnailTopEndOverlay = { item, _ ->
             val scene = state.scenes.find { it.id == item.id }
+            val rating = scene?.rating100
             val oCount = scene?.o_counter ?: scene?.o_history?.size ?: 0
-            if (oCount > 0) {
+            if (rating != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.padding(6.dp)
+                ) {
+                    Text(
+                        text = "★ $rating",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            } else if (oCount > 0) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -240,15 +259,16 @@ fun YouTubeSceneListScreen(
         },
         thumbnailBottomStartOverlay = { item, _ ->
             val scene = state.scenes.find { it.id == item.id }
-            val playCount = scene?.play_count ?: scene?.play_history?.size ?: 0
-            if (playCount > 0) {
+            val height = scene?.files?.firstOrNull()?.videoFile?.height
+            val res = formatResolution(height)
+            if (res.isNotBlank()) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.75f),
                     shape = MaterialTheme.shapes.extraSmall,
                     modifier = Modifier.padding(6.dp)
                 ) {
                     Text(
-                        text = "Views: $playCount",
+                        text = res,
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
