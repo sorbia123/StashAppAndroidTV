@@ -78,10 +78,18 @@ fun YouTubeSceneListScreen(
             val thumbUrl = if (rawThumb.isNotBlank()) fixStashMediaUrl(rawThumb, serverUrl, apiKey) else ""
             val durationSec = (scene.files.firstOrNull()?.videoFile?.duration ?: 0.0)
 
+            val studioName = scene.studio?.name ?: ""
+            val dateStr = formatSceneDate(scene.date ?: scene.files.firstOrNull()?.videoFile?.mod_time?.toString())
+            val subtitleText = when {
+                studioName.isNotBlank() && dateStr.isNotBlank() -> "$studioName • $dateStr"
+                studioName.isNotBlank() -> studioName
+                else -> dateStr
+            }
+
             VideoListItem(
                 id = scene.id,
                 title = scene.titleOrFilename ?: "Untitled Scene",
-                subtitle = scene.performers.joinToString { it.name },
+                subtitle = subtitleText,
                 thumbnailUri = thumbUrl,
                 previewUri = streamUrl,
                 durationLabel = formatDuration(durationSec),
@@ -295,69 +303,26 @@ fun YouTubeSceneListScreen(
         itemBottomSlot = { item ->
             val scene = state.scenes.find { it.id == item.id }
             if (scene != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val videoFile = scene.files.firstOrNull()?.videoFile
-                    val formattedResolution = formatResolution(videoFile?.height)
-                    val formattedSize = formatBytes(videoFile?.size)
-
+                if (scene.performers.isNotEmpty() || scene.tags.isNotEmpty()) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (formattedResolution.isNotBlank()) {
+                        scene.performers.forEach { performer ->
                             SuggestionChip(
                                 onClick = {},
-                                label = { Text(formattedResolution) }
+                                label = { Text(performer.name, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
-                        if (formattedSize.isNotBlank()) {
+                        scene.tags.forEach { tag ->
                             SuggestionChip(
                                 onClick = {},
-                                label = { Text(formattedSize) }
+                                label = { Text(tag.slimTagData.name, style = MaterialTheme.typography.labelSmall) }
                             )
-                        }
-                        if ((scene.o_counter ?: scene.o_history.size) > 0) {
-                            SuggestionChip(
-                                onClick = {},
-                                label = { Text("${scene.o_counter ?: scene.o_history.size} Os") }
-                            )
-                        }
-                    }
-
-                    if (scene.performers.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            scene.performers.forEach { performer ->
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(performer.name) }
-                                )
-                            }
-                        }
-                    }
-
-                    if (scene.tags.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            scene.tags.forEach { tag ->
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(tag.slimTagData.name) }
-                                )
-                            }
                         }
                     }
                 }
