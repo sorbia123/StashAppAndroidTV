@@ -169,7 +169,14 @@ fun SettingsScreen(
                         checked = allowScreenshots,
                         onCheckedChange = { checked ->
                             allowScreenshots = checked
-                            sharedPrefs.edit().putBoolean("allow_screenshots", checked).apply()
+                            val editor = sharedPrefs.edit().putBoolean("allow_screenshots", checked)
+                            if (checked) {
+                                editor.putLong("allow_screenshots_timestamp", System.currentTimeMillis())
+                            } else {
+                                editor.remove("allow_screenshots_timestamp")
+                            }
+                            editor.apply()
+
                             val act = context as? Activity
                             if (checked) {
                                 act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

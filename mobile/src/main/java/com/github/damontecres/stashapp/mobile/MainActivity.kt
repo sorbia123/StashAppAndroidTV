@@ -3,6 +3,7 @@ package com.github.damontecres.stashapp.mobile
 import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
+import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -51,6 +52,30 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val sharedPrefs = remember { getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE) }
+            var allowScreenshots by remember {
+                mutableStateOf(sharedPrefs.getBoolean("allow_screenshots", false))
+            }
+
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(1000)
+                    val currentAllow = sharedPrefs.getBoolean("allow_screenshots", false)
+                    if (currentAllow) {
+                        val enabledAt = sharedPrefs.getLong("allow_screenshots_timestamp", System.currentTimeMillis())
+                        val elapsed = System.currentTimeMillis() - enabledAt
+                        if (elapsed >= 10 * 60 * 1000L) {
+                            sharedPrefs.edit()
+                                .putBoolean("allow_screenshots", false)
+                                .remove("allow_screenshots_timestamp")
+                                .apply()
+                            allowScreenshots = false
+                            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                    }
+                }
+            }
+
             val systemInDark = isSystemInDarkTheme()
             var currentThemeMode by remember {
                 mutableStateOf(sharedPrefs.getString("app_theme", "system") ?: "system")
@@ -499,7 +524,18 @@ class MainActivity : ComponentActivity() {
         val sharedPrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
         val allowScreenshots = sharedPrefs.getBoolean("allow_screenshots", false)
         if (allowScreenshots) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val enabledAt = sharedPrefs.getLong("allow_screenshots_timestamp", System.currentTimeMillis())
+            val elapsed = System.currentTimeMillis() - enabledAt
+            val timeoutMs = 10 * 60 * 1000L
+            if (elapsed >= timeoutMs) {
+                sharedPrefs.edit()
+                    .putBoolean("allow_screenshots", false)
+                    .remove("allow_screenshots_timestamp")
+                    .apply()
+                window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         } else {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
