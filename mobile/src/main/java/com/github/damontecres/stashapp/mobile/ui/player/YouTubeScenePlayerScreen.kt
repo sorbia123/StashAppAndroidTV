@@ -32,11 +32,11 @@ import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
 import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
-import com.youtubeplayer.YouTubeVideoPlayer
-import com.youtubeplayer.YouTubePlaylistPlayerScreen
-import com.youtubeplayer.YouTubeVideoItem
+import com.youtubeplayer.components.VideoPlayer
+import com.youtubeplayer.screen.MultipleVideoPlayerScreen
+import com.youtubeplayer.VideoItem
 import com.youtubeplayer.FullscreenOrientation
-import com.youtubeplayer.YouTubePlayerCache
+import com.youtubeplayer.VideoPlayerCache
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
@@ -74,14 +74,17 @@ fun YouTubeScenePlayerScreen(
     val youtubeVideoItems = remember(effectiveQueue, serverUrl, apiKey) {
         effectiveQueue.map { s ->
             val url = fixStashMediaUrl(s.paths.stream ?: "", serverUrl, apiKey)
+            val thumbRaw = s.paths.screenshot ?: s.paths.preview ?: ""
+            val thumbUrl = if (thumbRaw.isNotBlank()) fixStashMediaUrl(thumbRaw, serverUrl, apiKey) else ""
             val durationSec = (s.files.firstOrNull()?.videoFile?.duration ?: 0.0).toLong()
-            val durationLabel = formatBytes(durationSec) // or formatted time
-            YouTubeVideoItem(
+            val durationLabel = formatBytes(durationSec)
+            VideoItem(
                 id = s.id,
                 title = s.titleOrFilename ?: "Untitled Scene",
                 subtitle = s.performers.joinToString { it.name },
                 mediaUri = url,
-                durationLabel = durationLabel
+                durationLabel = durationLabel,
+                thumbnailUri = thumbUrl
             )
         }
     }
@@ -125,11 +128,11 @@ fun YouTubeScenePlayerScreen(
     val cachedDataSourceFactory = remember(context, apiKey, username, password) {
         val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
         val baseFactory = OkHttpDataSource.Factory(okHttpClient)
-        YouTubePlayerCache.createCachedDataSourceFactory(context, baseFactory)
+        VideoPlayerCache.createCachedDataSourceFactory(context, baseFactory)
     }
 
     val exoPlayer = remember(context, effectiveQueue, cachedDataSourceFactory) {
-        val fastLoadControl = YouTubePlayerCache.createFastStartLoadControl(
+        val fastLoadControl = VideoPlayerCache.createFastStartLoadControl(
             bufferForPlaybackMs = 250,
             bufferForPlaybackAfterRebufferMs = 1_000,
             minBufferMs = 15_000,
@@ -319,7 +322,7 @@ fun YouTubeScenePlayerScreen(
                 .padding(if (isFullscreen || effectiveQueue.size > 1) PaddingValues(0.dp) else paddingValues)
         ) {
             if (isFullscreen) {
-                YouTubeVideoPlayer(
+                VideoPlayer(
                     exoPlayer = exoPlayer,
                     title = activeScene.titleOrFilename,
                     currentIndex = currentIndex,
@@ -343,12 +346,13 @@ fun YouTubeScenePlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (effectiveQueue.size > 1) {
-                YouTubePlaylistPlayerScreen(
+                MultipleVideoPlayerScreen(
                     playlist = youtubeVideoItems,
                     playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
                     fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
                     prefetchCacheDataSourceFactory = cachedDataSourceFactory,
+                    thumbnailHeaders = mapOf("ApiKey" to apiKey),
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -359,7 +363,7 @@ fun YouTubeScenePlayerScreen(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        YouTubeVideoPlayer(
+                        VideoPlayer(
                             exoPlayer = exoPlayer,
                             title = null,
                             currentIndex = currentIndex,
