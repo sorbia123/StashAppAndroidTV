@@ -187,51 +187,15 @@ fun YouTubeSceneListScreen(
             }
         },
         headerSlot = {
-            Column(
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search scenes...") },
+                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text("Search scenes...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AssistChip(
-                        onClick = {
-                            viewModel.toggleSortDirection(serverUrl, apiKey, username, password, playlist?.savedFilter)
-                        },
-                        label = { Text("Sort: ${state.activeSort} (${if (state.activeDirection == SortDirectionEnum.DESC) "Desc" else "Asc"})") }
-                    )
-                    AssistChip(
-                        onClick = {
-                            viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
-                                onPlayAll(allScenes)
-                            }
-                        },
-                        label = { Text("▶ Play All (${state.totalCount})") }
-                    )
-                    AssistChip(
-                        onClick = {
-                            viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
-                                onPlayRandom(allScenes)
-                            }
-                        },
-                        label = { Text("🔀 Shuffle") }
-                    )
-                }
-            }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
         },
         itemBottomSlot = { item ->
             val scene = state.scenes.find { it.id == item.id }
