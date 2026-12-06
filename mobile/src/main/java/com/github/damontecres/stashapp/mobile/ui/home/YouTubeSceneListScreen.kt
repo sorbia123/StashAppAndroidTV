@@ -303,26 +303,60 @@ fun YouTubeSceneListScreen(
         itemBottomSlot = { item ->
             val scene = state.scenes.find { it.id == item.id }
             if (scene != null) {
-                if (scene.performers.isNotEmpty() || scene.tags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        scene.performers.forEach { performer ->
-                            SuggestionChip(
-                                onClick = {},
-                                label = { Text(performer.name, style = MaterialTheme.typography.labelSmall) }
-                            )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val studioName = scene.studio?.name
+                    val formattedDate = formatSceneDate(scene.date ?: scene.files.firstOrNull()?.videoFile?.mod_time?.toString())
+
+                    if (!studioName.isNullOrBlank() || formattedDate.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!studioName.isNullOrBlank()) {
+                                Text(
+                                    text = studioName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
+                            }
+                            if (formattedDate.isNotBlank()) {
+                                Text(
+                                    text = formattedDate,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
                         }
-                        scene.tags.forEach { tag ->
-                            SuggestionChip(
-                                onClick = {},
-                                label = { Text(tag.slimTagData.name, style = MaterialTheme.typography.labelSmall) }
-                            )
+                    }
+
+                    if (scene.performers.isNotEmpty() || scene.tags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            scene.performers.forEach { performer ->
+                                SuggestionChip(
+                                    onClick = {},
+                                    label = { Text(performer.name, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            scene.tags.forEach { tag ->
+                                SuggestionChip(
+                                    onClick = {},
+                                    label = { Text(tag.slimTagData.name, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
                         }
                     }
                 }
