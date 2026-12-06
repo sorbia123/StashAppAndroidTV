@@ -306,8 +306,8 @@ fun YouTubeSceneListScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val studioName = scene.studio?.name
                     val formattedDate = formatSceneDate(scene.date ?: scene.files.firstOrNull()?.videoFile?.mod_time?.toString())
