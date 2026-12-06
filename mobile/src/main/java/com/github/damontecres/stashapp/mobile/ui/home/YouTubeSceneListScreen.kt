@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,7 @@ fun YouTubeSceneListScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQueryText by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(playlist?.id, tagId, performerId) {
         viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId)
@@ -59,13 +60,13 @@ fun YouTubeSceneListScreen(
     }
 
     var isInitialSearch by remember { mutableStateOf(true) }
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQueryText) {
         if (isInitialSearch) {
             isInitialSearch = false
             return@LaunchedEffect
         }
         delay(400.milliseconds)
-        viewModel.searchScenes(searchQuery, serverUrl, apiKey, username, password, playlist?.savedFilter)
+        viewModel.searchScenes(searchQueryText, serverUrl, apiKey, username, password, playlist?.savedFilter)
     }
 
     val videoListItems = remember(state.scenes, serverUrl, apiKey) {
@@ -186,16 +187,18 @@ fun YouTubeSceneListScreen(
                 )
             }
         },
-        headerSlot = {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search scenes...") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+        headerSlot = remember(searchQueryText) {
+            {
+                OutlinedTextField(
+                    value = searchQueryText,
+                    onValueChange = { searchQueryText = it },
+                    label = { Text("Search scenes...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
         },
         itemBottomSlot = { item ->
             val scene = state.scenes.find { it.id == item.id }
