@@ -22,6 +22,7 @@ import com.github.damontecres.stashapp.mobile.util.titleOrFilename
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import com.github.damontecres.stashapp.mobile.ui.player.formatBytes
 import com.github.damontecres.stashapp.mobile.util.formatResolution
 import com.youtubeplayer.VideoListItem
@@ -198,6 +199,77 @@ fun YouTubeSceneListScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+        },
+        thumbnailTopStartOverlay = { item, _ ->
+            val scene = state.scenes.find { it.id == item.id }
+            val height = scene?.files?.firstOrNull()?.videoFile?.height
+            val res = formatResolution(height)
+            if (res.isNotBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.padding(6.dp)
+                ) {
+                    Text(
+                        text = res,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        },
+        thumbnailTopEndOverlay = { item, _ ->
+            val scene = state.scenes.find { it.id == item.id }
+            val oCount = scene?.o_counter ?: scene?.o_history?.size ?: 0
+            if (oCount > 0) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.padding(6.dp)
+                ) {
+                    Text(
+                        text = "$oCount Os",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        },
+        thumbnailBottomStartOverlay = { item, _ ->
+            val scene = state.scenes.find { it.id == item.id }
+            val playCount = scene?.play_count ?: scene?.play_history?.size ?: 0
+            if (playCount > 0) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.padding(6.dp)
+                ) {
+                    Text(
+                        text = "Views: $playCount",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        },
+        thumbnailBottomEndOverlay = { item, _ ->
+            if (item.durationLabel.isNotBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.padding(6.dp)
+                ) {
+                    Text(
+                        text = item.durationLabel,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         },
         itemBottomSlot = { item ->
