@@ -18,6 +18,11 @@ import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
 import com.github.damontecres.stashapp.mobile.util.formatDuration
 import com.github.damontecres.stashapp.mobile.util.titleOrFilename
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.Alignment
+import com.github.damontecres.stashapp.mobile.ui.player.formatBytes
+import com.github.damontecres.stashapp.mobile.util.formatResolution
 import com.youtubeplayer.VideoListItem
 import com.youtubeplayer.screen.VideoListScreen
 import kotlinx.coroutines.delay
@@ -90,6 +95,15 @@ fun YouTubeSceneListScreen(
             if (scene != null) {
                 onSceneClick(scene)
             }
+        },
+        isLoadingMore = state.isFetchingNextPage,
+        hasMore = state.canLoadMore,
+        onLoadMore = {
+            viewModel.loadNextPage(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId)
+        },
+        isRefreshing = state.isLoading,
+        onRefresh = {
+            viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId)
         },
         thumbnailHeaders = mapOf("ApiKey" to apiKey),
         navigationIcon = {
@@ -170,6 +184,147 @@ fun YouTubeSceneListScreen(
                         viewModel.selectSortField(optionKey, serverUrl, apiKey, username, password, playlist?.savedFilter)
                     }
                 )
+            }
+        },
+        headerSlot = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search scenes...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AssistChip(
+                        onClick = {
+                            viewModel.toggleSortDirection(serverUrl, apiKey, username, password, playlist?.savedFilter)
+                        },
+                        label = { Text("Sort: ${state.activeSort} (${if (state.activeDirection == SortDirectionEnum.DESC) "Desc" else "Asc"})") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
+                                onPlayAll(allScenes)
+                            }
+                        },
+                        label = { Text("▶ Play All (${state.totalCount})") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
+                                onPlayRandom(allScenes)
+                            }
+                        },
+                        label = { Text("🔀 Shuffle") }
+                    )
+                }
+            }
+        },
+        itemBottomSlot = { item ->
+            val scene = state.scenes.find { it.id == item.id }
+            if (scene != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val videoFile = scene.files.firstOrNull()?.videoFile
+                    val formattedResolution = formatResolution(videoFile?.height)
+                    val formattedSize = formatBytes(videoFile?.size)
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (formattedResolution.isNotBlank()) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(formattedResolution) }
+                            )
+                        }
+                        if (formattedSize.isNotBlank()) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(formattedSize) }
+                            )
+                        }
+                        if ((scene.o_counter ?: scene.o_history.size) > 0) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text("${scene.o_counter ?: scene.o_history.size} Os") }
+                            )
+                        }
+                    }
+
+                    if (scene.performers.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            scene.performers.forEach { performer ->
+                                AssistChip(
+                                    onClick = {},
+                                    label = { Text(performer.name) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (scene.tags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            scene.tags.forEach { tag ->
+                                AssistChip(
+                                    onClick = {},
+                                    label = { Text(tag.slimTagData.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        bottomOverlaySlot = {
+            if (state.scenes.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Showing ${state.scenes.size} of ${state.totalCount} scenes",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
             }
         },
         modifier = Modifier.fillMaxSize()
