@@ -18,6 +18,7 @@ import com.github.damontecres.stashapp.mobile.ui.home.AppHomeScreen
 import com.github.damontecres.stashapp.mobile.ui.home.PlaylistUiItem
 import com.github.damontecres.stashapp.mobile.ui.home.SceneHomeScreen
 import com.github.damontecres.stashapp.mobile.ui.home.SceneListScreen
+import com.github.damontecres.stashapp.mobile.ui.home.YouTubeSceneListScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.PinSetupScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.PinUnlockScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.ServerSetupScreen
@@ -212,64 +213,122 @@ class MainActivity : ComponentActivity() {
                                 selectedTagId = null
                                 selectedTagName = null
                             }
-                            SceneListScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                playlist = null,
-                                tagId = selectedTagId,
-                                listState = tagListState,
-                                onBack = {
-                                    selectedTagId = null
-                                    selectedTagName = null
-                                },
-                                onSceneClick = { scene ->
-                                    playQueue = listOf(scene)
-                                    selectedScene = scene
-                                },
-                                onPlayAll = { scenes ->
-                                    playQueue = scenes
-                                    scenes.firstOrNull()?.let { selectedScene = it }
-                                },
-                                onPlayRandom = { scenes ->
-                                    val shuffled = scenes.shuffled()
-                                    playQueue = shuffled
-                                    shuffled.firstOrNull()?.let { selectedScene = it }
-                                }
-                            )
+                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                            if (useYouTubePlayer) {
+                                YouTubeSceneListScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    playlist = null,
+                                    tagId = selectedTagId,
+                                    onBack = {
+                                        selectedTagId = null
+                                        selectedTagName = null
+                                    },
+                                    onSceneClick = { scene ->
+                                        playQueue = listOf(scene)
+                                        selectedScene = scene
+                                    },
+                                    onPlayAll = { scenes ->
+                                        playQueue = scenes
+                                        scenes.firstOrNull()?.let { selectedScene = it }
+                                    },
+                                    onPlayRandom = { scenes ->
+                                        val shuffled = scenes.shuffled()
+                                        playQueue = shuffled
+                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    }
+                                )
+                            } else {
+                                SceneListScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    playlist = null,
+                                    tagId = selectedTagId,
+                                    listState = tagListState,
+                                    onBack = {
+                                        selectedTagId = null
+                                        selectedTagName = null
+                                    },
+                                    onSceneClick = { scene ->
+                                        playQueue = listOf(scene)
+                                        selectedScene = scene
+                                    },
+                                    onPlayAll = { scenes ->
+                                        playQueue = scenes
+                                        scenes.firstOrNull()?.let { selectedScene = it }
+                                    },
+                                    onPlayRandom = { scenes ->
+                                        val shuffled = scenes.shuffled()
+                                        playQueue = shuffled
+                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    }
+                                )
+                            }
                         }
                         selectedPerformerId != null -> {
                             BackHandler(enabled = true) {
                                 selectedPerformerId = null
                                 selectedPerformerName = null
                             }
-                            SceneListScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                playlist = null,
-                                performerId = selectedPerformerId,
-                                listState = performerListState,
-                                onBack = {
-                                    selectedPerformerId = null
-                                    selectedPerformerName = null
-                                },
-                                onSceneClick = { scene ->
-                                    playQueue = listOf(scene)
-                                    selectedScene = scene
-                                },
-                                onPlayAll = { scenes ->
-                                    playQueue = scenes
-                                    scenes.firstOrNull()?.let { selectedScene = it }
-                                },
-                                onPlayRandom = { scenes ->
-                                    val shuffled = scenes.shuffled()
-                                    playQueue = shuffled
-                                    shuffled.firstOrNull()?.let { selectedScene = it }
-                                }
-                            )
+                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                            if (useYouTubePlayer) {
+                                YouTubeSceneListScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    playlist = null,
+                                    performerId = selectedPerformerId,
+                                    onBack = {
+                                        selectedPerformerId = null
+                                        selectedPerformerName = null
+                                    },
+                                    onSceneClick = { scene ->
+                                        playQueue = listOf(scene)
+                                        selectedScene = scene
+                                    },
+                                    onPlayAll = { scenes ->
+                                        playQueue = scenes
+                                        scenes.firstOrNull()?.let { selectedScene = it }
+                                    },
+                                    onPlayRandom = { scenes ->
+                                        val shuffled = scenes.shuffled()
+                                        playQueue = shuffled
+                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    }
+                                )
+                            } else {
+                                SceneListScreen(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    playlist = null,
+                                    performerId = selectedPerformerId,
+                                    listState = performerListState,
+                                    onBack = {
+                                        selectedPerformerId = null
+                                        selectedPerformerName = null
+                                    },
+                                    onSceneClick = { scene ->
+                                        playQueue = listOf(scene)
+                                        selectedScene = scene
+                                    },
+                                    onPlayAll = { scenes ->
+                                        playQueue = scenes
+                                        scenes.firstOrNull()?.let { selectedScene = it }
+                                    },
+                                    onPlayRandom = { scenes ->
+                                        val shuffled = scenes.shuffled()
+                                        playQueue = shuffled
+                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    }
+                                )
+                            }
                         }
                         showOAnalytics -> {
                             BackHandler(enabled = true) {
@@ -301,29 +360,55 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             if (selectedPlaylist != null) {
-                                SceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = selectedPlaylist!!,
-                                    refreshSceneId = lastPlayedSceneId,
-                                    listState = playlistListState,
-                                    onBack = { selectedPlaylist = null },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
-                                    }
-                                )
+                                val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                if (useYouTubePlayer) {
+                                    YouTubeSceneListScreen(
+                                        serverUrl = serverUrl,
+                                        apiKey = apiKey,
+                                        username = username,
+                                        password = password,
+                                        playlist = selectedPlaylist!!,
+                                        refreshSceneId = lastPlayedSceneId,
+                                        onBack = { selectedPlaylist = null },
+                                        onSceneClick = { scene ->
+                                            playQueue = listOf(scene)
+                                            selectedScene = scene
+                                        },
+                                        onPlayAll = { scenes ->
+                                            playQueue = scenes
+                                            scenes.firstOrNull()?.let { selectedScene = it }
+                                        },
+                                        onPlayRandom = { scenes ->
+                                            val shuffled = scenes.shuffled()
+                                            playQueue = shuffled
+                                            shuffled.firstOrNull()?.let { selectedScene = it }
+                                        }
+                                    )
+                                } else {
+                                    SceneListScreen(
+                                        serverUrl = serverUrl,
+                                        apiKey = apiKey,
+                                        username = username,
+                                        password = password,
+                                        playlist = selectedPlaylist!!,
+                                        refreshSceneId = lastPlayedSceneId,
+                                        listState = playlistListState,
+                                        onBack = { selectedPlaylist = null },
+                                        onSceneClick = { scene ->
+                                            playQueue = listOf(scene)
+                                            selectedScene = scene
+                                        },
+                                        onPlayAll = { scenes ->
+                                            playQueue = scenes
+                                            scenes.firstOrNull()?.let { selectedScene = it }
+                                        },
+                                        onPlayRandom = { scenes ->
+                                            val shuffled = scenes.shuffled()
+                                            playQueue = shuffled
+                                            shuffled.firstOrNull()?.let { selectedScene = it }
+                                        }
+                                    )
+                                }
                             } else {
                                 SceneHomeScreen(
                                     serverUrl = serverUrl,
