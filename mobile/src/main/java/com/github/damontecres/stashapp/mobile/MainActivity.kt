@@ -35,10 +35,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Prevent app screen from being visible in recent apps list
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-
         val sharedPrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
+        val allowScreenshots = sharedPrefs.getBoolean("allow_screenshots", false)
+        if (allowScreenshots) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
+
         pinCodeValue = sharedPrefs.getString("pin_code", null)
 
         // Lock on startup if PIN is set
@@ -493,6 +497,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val sharedPrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
+        val allowScreenshots = sharedPrefs.getBoolean("allow_screenshots", false)
+        if (allowScreenshots) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
         pinCodeValue = sharedPrefs.getString("pin_code", null)
         if (!pinCodeValue.isNullOrBlank() && sharedPrefs.contains("pin_setup_done")) {
             isAppLockedState.value = true

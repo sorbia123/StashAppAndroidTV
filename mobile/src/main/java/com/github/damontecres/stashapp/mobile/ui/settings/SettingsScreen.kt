@@ -1,6 +1,8 @@
 package com.github.damontecres.stashapp.mobile.ui.settings
 
+import android.app.Activity
 import android.content.Context
+import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +45,7 @@ fun SettingsScreen(
     var selectedTheme by remember { mutableStateOf(currentTheme) }
     var autoPlayPreviews by remember { mutableStateOf(sharedPrefs.getBoolean("auto_play_video_previews", true)) }
     var useYouTubePlayer by remember { mutableStateOf(sharedPrefs.getBoolean("use_youtube_player", true)) }
+    var allowScreenshots by remember { mutableStateOf(sharedPrefs.getBoolean("allow_screenshots", false)) }
     var dialogState by remember { mutableStateOf(PinDialogState.NONE) }
 
     var pinInput by remember { mutableStateOf("") }
@@ -133,6 +136,46 @@ fun SettingsScreen(
                         onCheckedChange = { checked ->
                             useYouTubePlayer = checked
                             sharedPrefs.edit().putBoolean("use_youtube_player", checked).apply()
+                        }
+                    )
+                }
+            }
+
+            // Allow Screenshots Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Allow Screenshots",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Temporarily allow capturing screenshots or screen recording of the app",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = allowScreenshots,
+                        onCheckedChange = { checked ->
+                            allowScreenshots = checked
+                            sharedPrefs.edit().putBoolean("allow_screenshots", checked).apply()
+                            val act = context as? Activity
+                            if (checked) {
+                                act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                act?.window?.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                            }
                         }
                     )
                 }
