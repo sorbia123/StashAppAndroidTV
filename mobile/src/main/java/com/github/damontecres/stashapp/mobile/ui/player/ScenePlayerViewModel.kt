@@ -69,15 +69,17 @@ class ScenePlayerViewModel : ViewModel() {
         username: String = "",
         password: String = "",
         sceneId: String,
+        timestampIso: String? = null,
         onSuccess: (Int) -> Unit = {}
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
+                val nowIso = timestampIso ?: java.time.Instant.now().toString()
                 val response = apolloClient.mutation(
                     SceneAddPlayCountMutation(
                         scene_id = sceneId,
-                        times = null
+                        times = listOf(nowIso)
                     )
                 ).execute()
 

@@ -3,20 +3,19 @@ package com.github.damontecres.stashapp.mobile
 import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
-import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
+import com.github.damontecres.stashapp.mobile.navigation.MobileDestination
+import com.github.damontecres.stashapp.mobile.navigation.StashBottomBar
 import com.github.damontecres.stashapp.mobile.ui.dashboard.OCountDashboardScreen
 import com.github.damontecres.stashapp.mobile.ui.home.AppHomeScreen
-import com.github.damontecres.stashapp.mobile.ui.home.PlaylistUiItem
 import com.github.damontecres.stashapp.mobile.ui.home.SceneHomeScreen
 import com.github.damontecres.stashapp.mobile.ui.home.SceneListScreen
 import com.github.damontecres.stashapp.mobile.ui.home.YouTubeSceneListScreen
@@ -25,9 +24,18 @@ import com.github.damontecres.stashapp.mobile.ui.onboarding.PinUnlockScreen
 import com.github.damontecres.stashapp.mobile.ui.onboarding.ServerSetupScreen
 import com.github.damontecres.stashapp.mobile.ui.player.ScenePlayerScreen
 import com.github.damontecres.stashapp.mobile.ui.player.YouTubeScenePlayerScreen
-import com.github.damontecres.stashapp.mobile.ui.settings.SettingsScreen
-import com.github.damontecres.stashapp.mobile.ui.settings.TagManagerScreen
+import com.github.damontecres.stashapp.mobile.ui.settings.GroupManagerScreen
 import com.github.damontecres.stashapp.mobile.ui.settings.PerformerManagerScreen
+import com.github.damontecres.stashapp.mobile.ui.settings.SettingsScreen
+import com.github.damontecres.stashapp.mobile.ui.settings.StudioManagerScreen
+import com.github.damontecres.stashapp.mobile.ui.settings.TagManagerScreen
+import dev.olshevski.navigation.reimagined.NavBackHandler
+import dev.olshevski.navigation.reimagined.NavHost
+import dev.olshevski.navigation.reimagined.navigate
+import dev.olshevski.navigation.reimagined.pop
+import dev.olshevski.navigation.reimagined.popUpTo
+import dev.olshevski.navigation.reimagined.rememberNavController
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val isAppLockedState = mutableStateOf(false)
@@ -46,7 +54,6 @@ class MainActivity : ComponentActivity() {
 
         pinCodeValue = sharedPrefs.getString("pin_code", null)
 
-        // Lock on startup if PIN is set
         if (!pinCodeValue.isNullOrBlank()) {
             isAppLockedState.value = true
         }
@@ -106,418 +113,489 @@ class MainActivity : ComponentActivity() {
                     var password by remember {
                         mutableStateOf(sharedPrefs.getString("password", "") ?: "")
                     }
-                    var pinCode by remember {
-                        mutableStateOf(pinCodeValue)
-                    }
                     var isServerConfigured by remember {
                         mutableStateOf(serverUrl.isNotBlank())
                     }
                     var isPinConfigured by remember {
                         mutableStateOf(!pinCodeValue.isNullOrBlank())
                     }
-                    var showPlaylists by remember {
-                        mutableStateOf(false)
+                    val isLocked by isAppLockedState
+
+                    val initialDestination = remember(isServerConfigured, isPinConfigured, isLocked) {
+                        when {
+                            !isServerConfigured -> MobileDestination.ServerSetup
+                            !isPinConfigured -> MobileDestination.PinSetup
+                            isLocked && !pinCodeValue.isNullOrBlank() -> MobileDestination.PinUnlock
+                            else -> MobileDestination.Home
+                        }
                     }
-                    var selectedPlaylist by remember {
-                        mutableStateOf<PlaylistUiItem?>(null)
-                    }
-                    var selectedScene by remember {
-                        mutableStateOf<SlimSceneData?>(null)
-                    }
-                    var playQueue by remember {
-                        mutableStateOf<List<SlimSceneData>>(emptyList())
-                    }
-                    var showOAnalytics by remember {
-                        mutableStateOf(false)
-                    }
-                    var showTagManager by remember {
-                        mutableStateOf(false)
-                    }
-                    var selectedTagId by remember {
-                        mutableStateOf<String?>(null)
-                    }
-                    var selectedTagName by remember {
-                        mutableStateOf<String?>(null)
-                    }
-                    var showPerformerManager by remember {
-                        mutableStateOf(false)
-                    }
-                    var selectedPerformerId by remember {
-                        mutableStateOf<String?>(null)
-                    }
-                    var selectedPerformerName by remember {
-                        mutableStateOf<String?>(null)
-                    }
-                    var showSettings by remember {
-                        mutableStateOf(false)
-                    }
+
+                    val navController = rememberNavController<MobileDestination>(startDestination = initialDestination)
+                    NavBackHandler(navController)
+
                     val tagListState = rememberLazyListState()
                     val performerListState = rememberLazyListState()
                     val playlistListState = rememberLazyListState()
-                    val isLocked by isAppLockedState
+                    val tagGridState = rememberLazyGridState()
+                    val performerGridState = rememberLazyGridState()
+                    val playlistGridState = rememberLazyGridState()
 
-                    when {
-                        !isServerConfigured -> {
-                            ServerSetupScreen(
-                                initialServerUrl = serverUrl,
-                                initialApiKey = apiKey,
-                                initialUsername = username,
-                                initialPassword = password,
-                                onServerConfigured = { newUrl, newKey, newUsername, newPassword ->
-                                    serverUrl = newUrl
-                                    apiKey = newKey
-                                    username = newUsername
-                                    password = newPassword
-                                    sharedPrefs.edit()
-                                        .putString("server_url", newUrl)
-                                        .putString("api_key", newKey)
-                                        .putString("username", newUsername)
-                                        .putString("password", newPassword)
-                                        .apply()
-                                    isServerConfigured = true
-                                    isPinConfigured = !pinCodeValue.isNullOrBlank()
-                                }
-                            )
-                        }
-                        !isPinConfigured -> {
-                            PinSetupScreen(
-                                onPinConfigured = { pin ->
-                                    pinCode = pin
-                                    pinCodeValue = pin
-                                    sharedPrefs.edit()
-                                        .putString("pin_code", pin)
-                                        .putBoolean("pin_setup_done", true)
-                                        .apply()
-                                    isPinConfigured = true
-                                    isAppLockedState.value = false
-                                }
-                            )
-                        }
-                        isLocked && !pinCode.isNullOrBlank() -> {
-                            PinUnlockScreen(
-                                correctPin = pinCode!!,
-                                onPinUnlocked = {
-                                    isAppLockedState.value = false
-                                }
-                            )
-                        }
-                        selectedScene != null -> {
-                            BackHandler(enabled = true) {
-                                selectedScene = null
-                                playQueue = emptyList()
-                            }
-                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
-                            if (useYouTubePlayer) {
-                                YouTubeScenePlayerScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    scene = selectedScene!!,
-                                    playQueue = playQueue,
-                                    initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                    onBack = {
-                                        selectedScene = null
-                                        playQueue = emptyList()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        NavHost(controller = navController) { destination ->
+                                when (destination) {
+                                    is MobileDestination.ServerSetup -> {
+                                        ServerSetupScreen(
+                                            initialServerUrl = serverUrl,
+                                            initialApiKey = apiKey,
+                                            initialUsername = username,
+                                            initialPassword = password,
+                                            onServerConfigured = { newUrl, newKey, newUsername, newPassword ->
+                                                serverUrl = newUrl
+                                                apiKey = newKey
+                                                username = newUsername
+                                                password = newPassword
+                                                sharedPrefs.edit()
+                                                    .putString("server_url", newUrl)
+                                                    .putString("api_key", newKey)
+                                                    .putString("username", newUsername)
+                                                    .putString("password", newPassword)
+                                                    .apply()
+                                                isServerConfigured = true
+                                                isPinConfigured = !pinCodeValue.isNullOrBlank()
+                                                navController.popUpTo { true }
+                                                val nextDest = if (!pinCodeValue.isNullOrBlank()) MobileDestination.Home else MobileDestination.PinSetup
+                                                navController.navigate(nextDest)
+                                            }
+                                        )
                                     }
-                                )
-                            } else {
-                                ScenePlayerScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    scene = selectedScene!!,
-                                    playQueue = playQueue,
-                                    initialIndex = playQueue.indexOf(selectedScene).coerceAtLeast(0),
-                                    onBack = {
-                                        selectedScene = null
-                                        playQueue = emptyList()
+                                    is MobileDestination.PinSetup -> {
+                                        PinSetupScreen(
+                                            onPinConfigured = { pin ->
+                                                pinCodeValue = pin
+                                                sharedPrefs.edit()
+                                                    .putString("pin_code", pin)
+                                                    .putBoolean("pin_setup_done", true)
+                                                    .apply()
+                                                isPinConfigured = true
+                                                isAppLockedState.value = false
+                                                navController.popUpTo { true }
+                                                navController.navigate(MobileDestination.Home)
+                                            }
+                                        )
                                     }
-                                )
-                            }
-                        }
-                        selectedTagId != null -> {
-                            BackHandler(enabled = true) {
-                                selectedTagId = null
-                                selectedTagName = null
-                            }
-                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
-                            if (useYouTubePlayer) {
-                                YouTubeSceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    tagId = selectedTagId,
-                                    onBack = {
-                                        selectedTagId = null
-                                        selectedTagName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    is MobileDestination.PinUnlock -> {
+                                        PinUnlockScreen(
+                                            correctPin = pinCodeValue.orEmpty(),
+                                            onPinUnlocked = {
+                                                isAppLockedState.value = false
+                                                navController.popUpTo { true }
+                                                navController.navigate(MobileDestination.Home)
+                                            }
+                                        )
                                     }
-                                )
-                            } else {
-                                SceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    tagId = selectedTagId,
-                                    listState = tagListState,
-                                    onBack = {
-                                        selectedTagId = null
-                                        selectedTagName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    is MobileDestination.Home -> {
+                                        AppHomeScreen(
+                                            serverUrl = serverUrl,
+                                            onNavigateToPlaylists = { navController.navigate(MobileDestination.Playlists) },
+                                            onNavigateToOAnalytics = { navController.navigate(MobileDestination.OAnalytics) },
+                                            onNavigateToTags = { navController.navigate(MobileDestination.TagManager) },
+                                            onNavigateToPerformers = { navController.navigate(MobileDestination.PerformerManager) },
+                                            onNavigateToStudios = { navController.navigate(MobileDestination.StudioManager) },
+                                            onNavigateToGroups = { navController.navigate(MobileDestination.GroupManager) },
+                                            onNavigateToSettings = { navController.navigate(MobileDestination.Settings) }
+                                        )
                                     }
-                                )
-                            }
-                        }
-                        selectedPerformerId != null -> {
-                            BackHandler(enabled = true) {
-                                selectedPerformerId = null
-                                selectedPerformerName = null
-                            }
-                            val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
-                            if (useYouTubePlayer) {
-                                YouTubeSceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    performerId = selectedPerformerId,
-                                    onBack = {
-                                        selectedPerformerId = null
-                                        selectedPerformerName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
+                                    is MobileDestination.Playlists -> {
+                                        SceneHomeScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onBack = { navController.pop() },
+                                            onPlaylistSelected = { playlist ->
+                                                navController.navigate(MobileDestination.PlaylistDetails(playlist))
+                                            }
+                                        )
                                     }
-                                )
-                            } else {
-                                SceneListScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    playlist = null,
-                                    performerId = selectedPerformerId,
-                                    listState = performerListState,
-                                    onBack = {
-                                        selectedPerformerId = null
-                                        selectedPerformerName = null
-                                    },
-                                    onSceneClick = { scene ->
-                                        playQueue = listOf(scene)
-                                        selectedScene = scene
-                                    },
-                                    onPlayAll = { scenes ->
-                                        playQueue = scenes
-                                        scenes.firstOrNull()?.let { selectedScene = it }
-                                    },
-                                    onPlayRandom = { scenes ->
-                                        val shuffled = scenes.shuffled()
-                                        playQueue = shuffled
-                                        shuffled.firstOrNull()?.let { selectedScene = it }
-                                    }
-                                )
-                            }
-                        }
-                        showOAnalytics -> {
-                            BackHandler(enabled = true) {
-                                showOAnalytics = false
-                            }
-                            OCountDashboardScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                onNavigateBack = { showOAnalytics = false },
-                                onSceneClick = { scene ->
-                                    playQueue = listOf(scene)
-                                    selectedScene = scene
-                                }
-                            )
-                        }
-                        showPlaylists -> {
-                            var lastPlayedSceneId by remember { mutableStateOf<String?>(null) }
-
-                            BackHandler(enabled = true) {
-                                when {
-                                    selectedPlaylist != null -> {
-                                        selectedPlaylist = null
-                                    }
-                                    else -> {
-                                        showPlaylists = false
-                                    }
-                                }
-                            }
-                            if (selectedPlaylist != null) {
-                                val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
-                                if (useYouTubePlayer) {
-                                    YouTubeSceneListScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        playlist = selectedPlaylist!!,
-                                        refreshSceneId = lastPlayedSceneId,
-                                        onBack = { selectedPlaylist = null },
-                                        onSceneClick = { scene ->
-                                            playQueue = listOf(scene)
-                                            selectedScene = scene
-                                        },
-                                        onPlayAll = { scenes ->
-                                            playQueue = scenes
-                                            scenes.firstOrNull()?.let { selectedScene = it }
-                                        },
-                                        onPlayRandom = { scenes ->
-                                            val shuffled = scenes.shuffled()
-                                            playQueue = shuffled
-                                            shuffled.firstOrNull()?.let { selectedScene = it }
+                                    is MobileDestination.PlaylistDetails -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeSceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = destination.playlist,
+                                                gridState = playlistGridState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = shuffled, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        } else {
+                                            SceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = destination.playlist,
+                                                listState = playlistListState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = shuffled, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
                                         }
-                                    )
-                                } else {
-                                    SceneListScreen(
-                                        serverUrl = serverUrl,
-                                        apiKey = apiKey,
-                                        username = username,
-                                        password = password,
-                                        playlist = selectedPlaylist!!,
-                                        refreshSceneId = lastPlayedSceneId,
-                                        listState = playlistListState,
-                                        onBack = { selectedPlaylist = null },
-                                        onSceneClick = { scene ->
-                                            playQueue = listOf(scene)
-                                            selectedScene = scene
-                                        },
-                                        onPlayAll = { scenes ->
-                                            playQueue = scenes
-                                            scenes.firstOrNull()?.let { selectedScene = it }
-                                        },
-                                        onPlayRandom = { scenes ->
-                                            val shuffled = scenes.shuffled()
-                                            playQueue = shuffled
-                                            shuffled.firstOrNull()?.let { selectedScene = it }
-                                        }
-                                    )
-                                }
-                            } else {
-                                SceneHomeScreen(
-                                    serverUrl = serverUrl,
-                                    apiKey = apiKey,
-                                    username = username,
-                                    password = password,
-                                    onBack = { showPlaylists = false },
-                                    onPlaylistSelected = { playlist ->
-                                        selectedPlaylist = playlist
                                     }
-                                )
-                            }
-                        }
-                        showSettings -> {
-                            BackHandler(enabled = true) {
-                                showSettings = false
-                            }
-                            SettingsScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                currentTheme = currentThemeMode,
-                                onThemeSelected = { newMode ->
-                                    currentThemeMode = newMode
-                                },
-                                onBack = { showSettings = false },
-                                onServerReconfigured = { _, _, _, _ ->
-                                    showSettings = false
-                                    isServerConfigured = false
+                                    is MobileDestination.TagManager -> {
+                                        TagManagerScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onBack = { navController.pop() },
+                                            onTagClick = { tagId, tagName ->
+                                                navController.navigate(MobileDestination.TagScenes(tagId, tagName))
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.TagScenes -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeSceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                tagId = destination.tagId,
+                                                gridState = tagGridState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = shuffled, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        } else {
+                                            SceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                tagId = destination.tagId,
+                                                listState = tagListState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    is MobileDestination.PerformerManager -> {
+                                        PerformerManagerScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onBack = { navController.pop() },
+                                            onPerformerClick = { performerId, performerName ->
+                                                navController.navigate(MobileDestination.PerformerScenes(performerId, performerName))
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.PerformerScenes -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeSceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                performerId = destination.performerId,
+                                                gridState = performerGridState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        } else {
+                                            SceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                performerId = destination.performerId,
+                                                listState = performerListState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    is MobileDestination.StudioManager -> {
+                                        StudioManagerScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onBack = { navController.pop() },
+                                            onStudioClick = { studioId, studioName ->
+                                                navController.navigate(MobileDestination.StudioScenes(studioId, studioName))
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.StudioScenes -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeSceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                studioId = destination.studioId,
+                                                gridState = playlistGridState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        } else {
+                                            SceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                studioId = destination.studioId,
+                                                listState = playlistListState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    is MobileDestination.GroupManager -> {
+                                        GroupManagerScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onBack = { navController.pop() },
+                                            onGroupClick = { groupId, groupName ->
+                                                navController.navigate(MobileDestination.GroupScenes(groupId, groupName))
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.GroupScenes -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeSceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                groupId = destination.groupId,
+                                                gridState = playlistGridState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        } else {
+                                            SceneListScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                playlist = null,
+                                                groupId = destination.groupId,
+                                                listState = playlistListState,
+                                                onBack = { navController.pop() },
+                                                onSceneClick = { scene ->
+                                                    navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                                },
+                                                onPlayAll = { scenes ->
+                                                    scenes.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                },
+                                                onPlayRandom = { scenes ->
+                                                    val shuffled = scenes.shuffled()
+                                                    shuffled.firstOrNull()?.let { firstScene ->
+                                                        navController.navigate(MobileDestination.ScenePlayer(scene = firstScene, playQueue = scenes, initialIndex = 0))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    is MobileDestination.OAnalytics -> {
+                                        OCountDashboardScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            onNavigateBack = { navController.pop() },
+                                            onSceneClick = { scene ->
+                                                navController.navigate(MobileDestination.ScenePlayer(scene = scene, playQueue = listOf(scene), initialIndex = 0))
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.Settings -> {
+                                        SettingsScreen(
+                                            serverUrl = serverUrl,
+                                            apiKey = apiKey,
+                                            username = username,
+                                            password = password,
+                                            currentTheme = currentThemeMode,
+                                            onThemeSelected = { newMode ->
+                                                currentThemeMode = newMode
+                                            },
+                                            onBack = { navController.pop() },
+                                            onServerReconfigured = { _, _, _, _ ->
+                                                isServerConfigured = false
+                                                navController.popUpTo { true }
+                                                navController.navigate(MobileDestination.ServerSetup)
+                                            }
+                                        )
+                                    }
+                                    is MobileDestination.ScenePlayer -> {
+                                        val useYouTubePlayer = sharedPrefs.getBoolean("use_youtube_player", true)
+                                        if (useYouTubePlayer) {
+                                            YouTubeScenePlayerScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                scene = destination.scene,
+                                                playQueue = destination.playQueue,
+                                                initialIndex = destination.initialIndex,
+                                                onBack = { navController.pop() }
+                                            )
+                                        } else {
+                                            ScenePlayerScreen(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                scene = destination.scene,
+                                                playQueue = destination.playQueue,
+                                                initialIndex = destination.initialIndex,
+                                                onBack = { navController.pop() }
+                                            )
+                                        }
+                                    }
                                 }
-                            )
-                        }
-                        showTagManager -> {
-                            BackHandler(enabled = true) {
-                                showTagManager = false
                             }
-                            TagManagerScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                onBack = { showTagManager = false },
-                                onTagClick = { tagId, tagName ->
-                                    selectedTagId = tagId
-                                    selectedTagName = tagName
-                                }
-                            )
-                        }
-                        showPerformerManager -> {
-                            BackHandler(enabled = true) {
-                                showPerformerManager = false
-                            }
-                            PerformerManagerScreen(
-                                serverUrl = serverUrl,
-                                apiKey = apiKey,
-                                username = username,
-                                password = password,
-                                onBack = { showPerformerManager = false },
-                                onPerformerClick = { performerId, performerName ->
-                                    selectedPerformerId = performerId
-                                    selectedPerformerName = performerName
-                                }
-                            )
-                        }
-                        else -> {
-                            AppHomeScreen(
-                                serverUrl = serverUrl,
-                                onNavigateToPlaylists = { showPlaylists = true },
-                                onNavigateToOAnalytics = { showOAnalytics = true },
-                                onNavigateToTags = { showTagManager = true },
-                                onNavigateToPerformers = { showPerformerManager = true },
-                                onNavigateToSettings = { showSettings = true }
-                            )
                         }
                     }
                 }
             }
         }
-    }
 
     override fun onResume() {
         super.onResume()

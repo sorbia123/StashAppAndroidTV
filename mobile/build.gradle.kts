@@ -83,11 +83,6 @@ protobuf {
 dependencies {
     implementation(libs.androidx.core.ktx)
     
-    // Dependencies to satisfy compilation of shared :app sources
-    implementation(libs.androidx.leanback)
-    implementation(libs.androidx.leanback.preference)
-    implementation(libs.androidx.leanback.tab)
-
     implementation(libs.glide)
     implementation(libs.glide.okhttp3.integration)
     ksp(libs.glide.ksp)
@@ -114,7 +109,7 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.previewseekbar)
     implementation(libs.previewseekbar.media3)
-    implementation("com.github.saravana-git:compose-youtube-video-player:1.0.0-alpha8")
+    implementation("com.github.saravana-git:compose-youtube-video-player:1.0.0-alpha9")
     implementation(libs.androidx.constraintlayout)
 
     implementation(libs.zoomlayout)
@@ -158,6 +153,7 @@ dependencies {
     implementation(libs.viewpump)
     implementation(libs.reword)
     implementation(libs.androidx.datastore)
+    implementation(libs.datastore.preferences)
     implementation(libs.protobuf.kotlin.lite)
     implementation(libs.multiplatform.markdown.renderer)
     implementation(libs.multiplatform.markdown.renderer.m3)

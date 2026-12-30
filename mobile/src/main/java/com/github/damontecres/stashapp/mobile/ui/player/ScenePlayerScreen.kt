@@ -49,7 +49,10 @@ import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
 import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
+import androidx.compose.ui.text.font.FontWeight
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
+import com.github.damontecres.stashapp.mobile.util.formatDuration
+import com.github.damontecres.stashapp.mobile.util.getResumePositionMs
 import com.github.damontecres.stashapp.mobile.util.titleOrFilename
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -151,10 +154,9 @@ fun VideoPlayerContainer(
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
 
                     try {
-                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_controller)?.setBackgroundColor(android.graphics.Color.argb(30, 0, 0, 0))
-                        findViewById<android.view.View>(androidx.media3.ui.R.id.exo_progress)?.let { timeBar ->
-                            val padPx = (16 * ctx.resources.displayMetrics.density).toInt()
-                            timeBar.setPadding(0, padPx, 0, padPx)
+                        val controllerId = ctx.resources.getIdentifier("exo_controller", "id", ctx.packageName)
+                        if (controllerId != 0) {
+                            findViewById<android.view.View>(controllerId)?.setBackgroundColor(android.graphics.Color.argb(30, 0, 0, 0))
                         }
                     } catch (e: Exception) {
                         android.util.Log.e("ScenePlayerScreen", "Failed to customize PlayerView controls", e)
@@ -481,6 +483,21 @@ fun ScenePlayerScreen(
     val rawStreamPath = activeScene.paths.stream ?: ""
     val streamUrl = fixStashMediaUrl(rawStreamPath, serverUrl, apiKey)
 
+    var resumedFromSec by remember(activeScene.id) {
+        val initialResumeMs = getResumePositionMs(activeScene)
+        mutableStateOf(if (initialResumeMs > 0L) activeScene.resume_time else null)
+    }
+    var showResumeNotice by remember(activeScene.id) {
+        mutableStateOf(resumedFromSec != null && (resumedFromSec ?: 0.0) > 5.0)
+    }
+
+    LaunchedEffect(showResumeNotice) {
+        if (showResumeNotice) {
+            delay(5000)
+            showResumeNotice = false
+        }
+    }
+
     val exoPlayer = remember(context, effectiveQueue) {
         ExoPlayer.Builder(context).build().apply {
             val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
@@ -493,7 +510,10 @@ fun ScenePlayerScreen(
             }
 
             setMediaSources(mediaSources)
-            seekTo(initialIndex.coerceIn(0, effectiveQueue.size - 1), 0)
+            val safeInitIdx = initialIndex.coerceIn(0, effectiveQueue.size - 1)
+            val initScene = effectiveQueue.getOrNull(safeInitIdx)
+            val startMs = getResumePositionMs(initScene)
+            seekTo(safeInitIdx, startMs)
             prepare()
             playWhenReady = true
         }
@@ -516,8 +536,9 @@ fun ScenePlayerScreen(
         }
     }
 
+    var accumulatedPlayTime by remember(activeScene.id) { mutableLongStateOf(0L) }
+
     LaunchedEffect(exoPlayer, activeScene.id) {
-        var accumulatedPlayTime = 0L
         val sceneDurationMs = (activeScene.files.firstOrNull()?.videoFile?.duration ?: 0.0) * 1000.0
 
         while (true) {
@@ -562,19 +583,23 @@ fun ScenePlayerScreen(
                 val newIndex = exoPlayer.currentMediaItemIndex
                 if (newIndex in effectiveQueue.indices && newIndex != currentIndex) {
                     currentIndex = newIndex
+                    val transitionScene = effectiveQueue[newIndex]
+                    val resumeMs = getResumePositionMs(transitionScene)
+                    if (resumeMs > 0L && exoPlayer.currentPosition < 1000L) {
+                        exoPlayer.seekTo(newIndex, resumeMs)
+                    }
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    val currentPos = exoPlayer.currentPosition
                     viewModel.recordSceneActivity(
                         serverUrl = serverUrl,
                         apiKey = apiKey,
                         username = username,
                         password = password,
                         sceneId = activeScene.id,
-                        positionMs = currentPos,
+                        positionMs = 0L,
                         durationMs = 0L
                     )
                     if (!hasIncrementedPlayCount) {
@@ -597,15 +622,30 @@ fun ScenePlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            viewModel.recordSceneActivity(
-                serverUrl = serverUrl,
-                apiKey = apiKey,
-                username = username,
-                password = password,
-                sceneId = activeScene.id,
-                positionMs = exoPlayer.currentPosition,
-                durationMs = 0L
-            )
+            try {
+                val currentPos = exoPlayer.currentPosition
+                viewModel.recordSceneActivity(
+                    serverUrl = serverUrl,
+                    apiKey = apiKey,
+                    username = username,
+                    password = password,
+                    sceneId = activeScene.id,
+                    positionMs = currentPos,
+                    durationMs = 0L
+                )
+                if (!hasIncrementedPlayCount && (accumulatedPlayTime >= 5000L || currentPos >= 5000L)) {
+                    hasIncrementedPlayCount = true
+                    viewModel.incrementPlayCount(
+                        serverUrl = serverUrl,
+                        apiKey = apiKey,
+                        username = username,
+                        password = password,
+                        sceneId = activeScene.id,
+                        timestampIso = java.time.Instant.now().toString()
+                    )
+                }
+            } catch (_: Exception) {
+            }
             exoPlayer.removeListener(listener)
         }
     }
@@ -753,6 +793,7 @@ fun ScenePlayerScreen(
                                                                 if (!tagsList.any { it.first == id }) {
                                                                     tagsList.add(id to name)
                                                                 }
+                                                                saveRecentTag(context, name)
                                                             }
                                                         )
                                                     }
@@ -881,6 +922,49 @@ fun ScenePlayerScreen(
                 }
             }
 
+            // Visual Cue Toast / Snackbar Notice when Video Resumes
+            if (showResumeNotice && resumedFromSec != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (isFullscreen) 16.dp else 64.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.medium,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Resumed from ${formatDuration(resumedFromSec)}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(
+                            onClick = {
+                                exoPlayer.seekTo(0L)
+                                showResumeNotice = false
+                                resumedFromSec = null
+                                viewModel.recordSceneActivity(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    sceneId = activeScene.id,
+                                    positionMs = 0L,
+                                    durationMs = 0L
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("Start Over")
+                        }
+                    }
+                }
+            }
+
             // Visual Cue Toast / Snackbar Notice when Play Count is Recorded
             if (showPlayRecordedNotice) {
                 Surface(
@@ -928,6 +1012,22 @@ fun ScenePlayerScreen(
                     viewModel.searchTags(serverUrl, apiKey, username, password, searchInput)
                 }
 
+                val recentTagsString = remember { sharedPrefs.getString("recent_tags_history", "") ?: "" }
+                val quickAddTagsString = remember { sharedPrefs.getString("quick_add_tags", "") ?: "" }
+                val quickAddTagsList = remember(quickAddTagsString) {
+                    quickAddTagsString.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                }
+
+                val recentTags = remember(recentTagsString, quickAddTagsList, tagsList.toList()) {
+                    recentTagsString.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .filter { recent -> !quickAddTagsList.any { it.equals(recent, ignoreCase = true) } }
+                        .filter { recent -> !tagsList.any { it.second.equals(recent, ignoreCase = true) } }
+                        .take(5)
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -935,6 +1035,46 @@ fun ScenePlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("Add Tag", style = MaterialTheme.typography.titleLarge)
+
+                    if (recentTags.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Recently Used",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                recentTags.forEach { tagName ->
+                                    SuggestionChip(
+                                        onClick = {
+                                            viewModel.getOrCreateTag(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                tagName = tagName,
+                                                onResult = { id, name ->
+                                                    if (!tagsList.any { it.first == id }) {
+                                                        tagsList.add(id to name)
+                                                    }
+                                                    saveRecentTag(context, name)
+                                                    searchInput = ""
+                                                    showAddTagSheet = false
+                                                }
+                                            )
+                                        },
+                                        label = { Text(tagName) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = searchInput,
                         onValueChange = { searchInput = it },
@@ -953,6 +1093,7 @@ fun ScenePlayerScreen(
                                             if (!tagsList.any { it.first == suggestion.id }) {
                                                 tagsList.add(suggestion.id to suggestion.name)
                                             }
+                                            saveRecentTag(context, suggestion.name)
                                             searchInput = ""
                                             showAddTagSheet = false
                                         },
@@ -982,6 +1123,7 @@ fun ScenePlayerScreen(
                                         if (!tagsList.any { it.first == id }) {
                                             tagsList.add(id to name)
                                         }
+                                        saveRecentTag(context, name)
                                         searchInput = ""
                                         showAddTagSheet = false
                                     }
@@ -1134,4 +1276,15 @@ fun ScenePlayerScreen(
             }
         }
     }
+}
+
+private fun saveRecentTag(context: Context, tagName: String) {
+    if (tagName.isBlank()) return
+    val prefs = context.getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
+    val existing = prefs.getString("recent_tags_history", "") ?: ""
+    val list = existing.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+    list.removeIf { it.equals(tagName, ignoreCase = true) }
+    list.add(0, tagName)
+    val updated = list.take(20).joinToString(",")
+    prefs.edit().putString("recent_tags_history", updated).apply()
 }

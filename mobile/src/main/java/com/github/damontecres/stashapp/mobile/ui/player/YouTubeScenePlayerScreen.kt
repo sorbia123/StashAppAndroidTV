@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,9 +38,13 @@ import com.youtubeplayer.screen.MultipleVideoPlayerScreen
 import com.youtubeplayer.VideoItem
 import com.youtubeplayer.FullscreenOrientation
 import com.youtubeplayer.VideoPlayerCache
+import com.youtubeplayer.rememberVideoPlayerState
+import timber.log.Timber
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
 import com.github.damontecres.stashapp.mobile.util.fixStashMediaUrl
+import com.github.damontecres.stashapp.mobile.util.formatDuration
+import com.github.damontecres.stashapp.mobile.util.getResumePositionMs
 import com.github.damontecres.stashapp.mobile.util.titleOrFilename
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -125,6 +130,21 @@ fun YouTubeScenePlayerScreen(
         }
     }
 
+    var resumedFromSec by remember(activeScene.id) {
+        val initialResumeMs = getResumePositionMs(activeScene)
+        mutableStateOf(if (initialResumeMs > 0L) activeScene.resume_time else null)
+    }
+    var showResumeNotice by remember(activeScene.id) {
+        mutableStateOf(resumedFromSec != null && (resumedFromSec ?: 0.0) > 5.0)
+    }
+
+    LaunchedEffect(showResumeNotice) {
+        if (showResumeNotice) {
+            delay(5000)
+            showResumeNotice = false
+        }
+    }
+
     val cachedDataSourceFactory = remember(context, apiKey, username, password) {
         val okHttpClient = StashMobileClient.createOkHttpClient(apiKey, username, password)
         val baseFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -150,7 +170,10 @@ fun YouTubeScenePlayerScreen(
                 }
 
                 setMediaSources(mediaSources)
-                seekTo(initialIndex.coerceIn(0, effectiveQueue.size - 1), 0)
+                val safeInitIdx = initialIndex.coerceIn(0, effectiveQueue.size - 1)
+                val initScene = effectiveQueue.getOrNull(safeInitIdx)
+                val startMs = getResumePositionMs(initScene)
+                seekTo(safeInitIdx, startMs)
                 prepare()
                 playWhenReady = true
             }
@@ -183,8 +206,9 @@ fun YouTubeScenePlayerScreen(
         }
     }
 
+    var accumulatedPlayTime by remember(activeScene.id) { mutableLongStateOf(0L) }
+
     LaunchedEffect(exoPlayer, activeScene.id) {
-        var accumulatedPlayTime = 0L
         val sceneDurationMs = (activeScene.files.firstOrNull()?.videoFile?.duration ?: 0.0) * 1000.0
 
         while (true) {
@@ -229,19 +253,23 @@ fun YouTubeScenePlayerScreen(
                 val newIndex = exoPlayer.currentMediaItemIndex
                 if (newIndex in effectiveQueue.indices && newIndex != currentIndex) {
                     currentIndex = newIndex
+                    val transitionScene = effectiveQueue[newIndex]
+                    val resumeMs = getResumePositionMs(transitionScene)
+                    if (resumeMs > 0L && exoPlayer.currentPosition < 1000L) {
+                        exoPlayer.seekTo(newIndex, resumeMs)
+                    }
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    val currentPos = exoPlayer.currentPosition
                     viewModel.recordSceneActivity(
                         serverUrl = serverUrl,
                         apiKey = apiKey,
                         username = username,
                         password = password,
                         sceneId = activeScene.id,
-                        positionMs = currentPos,
+                        positionMs = 0L,
                         durationMs = 0L
                     )
                     if (!hasIncrementedPlayCount) {
@@ -264,15 +292,31 @@ fun YouTubeScenePlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            viewModel.recordSceneActivity(
-                serverUrl = serverUrl,
-                apiKey = apiKey,
-                username = username,
-                password = password,
-                sceneId = activeScene.id,
-                positionMs = exoPlayer.currentPosition,
-                durationMs = 0L
-            )
+            try {
+                val currentPos = exoPlayer.currentPosition
+                viewModel.recordSceneActivity(
+                    serverUrl = serverUrl,
+                    apiKey = apiKey,
+                    username = username,
+                    password = password,
+                    sceneId = activeScene.id,
+                    positionMs = currentPos,
+                    durationMs = 0L
+                )
+                if (!hasIncrementedPlayCount && (accumulatedPlayTime >= 5000L || currentPos >= 5000L)) {
+                    hasIncrementedPlayCount = true
+                    viewModel.incrementPlayCount(
+                        serverUrl = serverUrl,
+                        apiKey = apiKey,
+                        username = username,
+                        password = password,
+                        sceneId = activeScene.id,
+                        timestampIso = java.time.Instant.now().toString()
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "Error flushing activity on dispose")
+            }
             exoPlayer.removeListener(listener)
         }
     }
@@ -322,6 +366,7 @@ fun YouTubeScenePlayerScreen(
                 .padding(if (isFullscreen || effectiveQueue.size > 1) PaddingValues(0.dp) else paddingValues)
         ) {
             if (isFullscreen) {
+                KeepScreenOnWhilePlaying(exoPlayer)
                 VideoPlayer(
                     exoPlayer = exoPlayer,
                     title = activeScene.titleOrFilename,
@@ -346,16 +391,23 @@ fun YouTubeScenePlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (effectiveQueue.size > 1) {
+                val queuePlayerState = rememberVideoPlayerState(
+                    items = youtubeVideoItems,
+                    initialIndex = currentIndex
+                )
+                KeepScreenOnWhilePlaying(queuePlayerState.exoPlayer)
                 MultipleVideoPlayerScreen(
                     playlist = youtubeVideoItems,
                     playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
+                    playerState = queuePlayerState,
                     fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
                     prefetchCacheDataSourceFactory = cachedDataSourceFactory,
                     thumbnailHeaders = mapOf("ApiKey" to apiKey),
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
+                KeepScreenOnWhilePlaying(exoPlayer)
                 Column(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
@@ -458,6 +510,7 @@ fun YouTubeScenePlayerScreen(
                                                                 if (!tagsList.any { it.first == id }) {
                                                                     tagsList.add(id to name)
                                                                 }
+                                                                saveRecentTag(context, name)
                                                             }
                                                         )
                                                     }
@@ -586,6 +639,49 @@ fun YouTubeScenePlayerScreen(
                 }
             }
 
+            // Visual Cue Toast / Snackbar Notice when Video Resumes
+            if (showResumeNotice && resumedFromSec != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 64.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.medium,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Resumed from ${formatDuration(resumedFromSec)}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(
+                            onClick = {
+                                exoPlayer.seekTo(0L)
+                                showResumeNotice = false
+                                resumedFromSec = null
+                                viewModel.recordSceneActivity(
+                                    serverUrl = serverUrl,
+                                    apiKey = apiKey,
+                                    username = username,
+                                    password = password,
+                                    sceneId = activeScene.id,
+                                    positionMs = 0L,
+                                    durationMs = 0L
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("Start Over")
+                        }
+                    }
+                }
+            }
+
             // Visual Cue Toast / Snackbar Notice when Play Count is Recorded
             if (showPlayRecordedNotice) {
                 Surface(
@@ -633,6 +729,22 @@ fun YouTubeScenePlayerScreen(
                     viewModel.searchTags(serverUrl, apiKey, username, password, searchInput)
                 }
 
+                val recentTagsString = remember { sharedPrefs.getString("recent_tags_history", "") ?: "" }
+                val quickAddTagsString = remember { sharedPrefs.getString("quick_add_tags", "") ?: "" }
+                val quickAddTagsList = remember(quickAddTagsString) {
+                    quickAddTagsString.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                }
+
+                val recentTags = remember(recentTagsString, quickAddTagsList, tagsList.toList()) {
+                    recentTagsString.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .filter { recent -> !quickAddTagsList.any { it.equals(recent, ignoreCase = true) } }
+                        .filter { recent -> !tagsList.any { it.second.equals(recent, ignoreCase = true) } }
+                        .take(5)
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -640,6 +752,46 @@ fun YouTubeScenePlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("Add Tag", style = MaterialTheme.typography.titleLarge)
+
+                    if (recentTags.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Recently Used",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                recentTags.forEach { tagName ->
+                                    SuggestionChip(
+                                        onClick = {
+                                            viewModel.getOrCreateTag(
+                                                serverUrl = serverUrl,
+                                                apiKey = apiKey,
+                                                username = username,
+                                                password = password,
+                                                tagName = tagName,
+                                                onResult = { id, name ->
+                                                    if (!tagsList.any { it.first == id }) {
+                                                        tagsList.add(id to name)
+                                                    }
+                                                    saveRecentTag(context, name)
+                                                    searchInput = ""
+                                                    showAddTagSheet = false
+                                                }
+                                            )
+                                        },
+                                        label = { Text(tagName) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = searchInput,
                         onValueChange = { searchInput = it },
@@ -658,6 +810,7 @@ fun YouTubeScenePlayerScreen(
                                             if (!tagsList.any { it.first == suggestion.id }) {
                                                 tagsList.add(suggestion.id to suggestion.name)
                                             }
+                                            saveRecentTag(context, suggestion.name)
                                             searchInput = ""
                                             showAddTagSheet = false
                                         },
@@ -687,6 +840,7 @@ fun YouTubeScenePlayerScreen(
                                         if (!tagsList.any { it.first == id }) {
                                             tagsList.add(id to name)
                                         }
+                                        saveRecentTag(context, name)
                                         searchInput = ""
                                         showAddTagSheet = false
                                     }
@@ -837,6 +991,49 @@ fun YouTubeScenePlayerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun saveRecentTag(context: Context, tagName: String) {
+    if (tagName.isBlank()) return
+    val prefs = context.getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
+    val existing = prefs.getString("recent_tags_history", "") ?: ""
+    val list = existing.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+    list.removeIf { it.equals(tagName, ignoreCase = true) }
+    list.add(0, tagName)
+    val updated = list.take(20).joinToString(",")
+    prefs.edit().putString("recent_tags_history", updated).apply()
+}
+
+@Composable
+private fun KeepScreenOnWhilePlaying(player: Player) {
+    val view = LocalView.current
+    DisposableEffect(player, view) {
+        fun updateKeepScreenOn() {
+            view.keepScreenOn =
+                player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+        }
+
+        updateKeepScreenOn()
+
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateKeepScreenOn()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                updateKeepScreenOn()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                updateKeepScreenOn()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            view.keepScreenOn = false
         }
     }
 }

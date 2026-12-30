@@ -1,0 +1,11 @@
+query FindStudios($filter: FindFilterType, $studio_filter: StudioFilterType) {
+  findStudios(filter: $filter, studio_filter: $studio_filter) {
+    count
+    studios {
+      id
+      name
+      image_path
+      scene_count
+    }
+  }
+}

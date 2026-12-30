@@ -17,9 +17,18 @@ val SlimSceneData.titleOrFilename: String
         return if (!filePath.isNullOrBlank()) filePath.fileNameFromPath else "Untitled Scene"
     }
 
-fun formatDuration(seconds: Double?): String {
-    if (seconds == null || seconds <= 0.0) return ""
-    val totalSecs = seconds.toLong()
+fun parseDurationSeconds(seconds: Any?): Double {
+    return when (seconds) {
+        is Number -> seconds.toDouble()
+        is String -> seconds.toDoubleOrNull() ?: 0.0
+        else -> 0.0
+    }
+}
+
+fun formatDuration(seconds: Any?): String {
+    val sec = parseDurationSeconds(seconds)
+    if (sec <= 0.0) return ""
+    val totalSecs = sec.toLong()
     val hours = totalSecs / 3600
     val minutes = (totalSecs % 3600) / 60
     val secs = totalSecs % 60
@@ -52,4 +61,14 @@ fun formatFileSize(bytes: Long?): String {
         mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
         else -> String.format(Locale.US, "%d KB", kb.toLong())
     }
+}
+
+fun getResumePositionMs(scene: SlimSceneData?): Long {
+    if (scene == null) return 0L
+    val durationSec = scene.files.firstOrNull()?.videoFile?.duration ?: 0.0
+    val resumeSec = scene.resume_time ?: 0.0
+    if (resumeSec > 5.0 && (durationSec == 0.0 || resumeSec < durationSec - 10.0)) {
+        return (resumeSec * 1000.0).toLong()
+    }
+    return 0L
 }

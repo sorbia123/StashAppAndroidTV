@@ -55,6 +55,23 @@ fragment SlimSceneData on Scene {
         name
         __typename
     }
+    scene_markers {
+        id
+        title
+        seconds
+        end_seconds
+        primary_tag {
+            id
+            name
+            __typename
+        }
+        tags {
+            id
+            name
+            __typename
+        }
+        __typename
+    }
     __typename
 }
 

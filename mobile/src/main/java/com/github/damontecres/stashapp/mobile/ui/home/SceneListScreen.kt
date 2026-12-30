@@ -225,6 +225,8 @@ fun SceneListScreen(
     playlist: PlaylistUiItem? = null,
     tagId: String? = null,
     performerId: String? = null,
+    studioId: String? = null,
+    groupId: String? = null,
     refreshSceneId: String? = null,
     listState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit,
@@ -236,10 +238,35 @@ fun SceneListScreen(
     val state by viewModel.state.collectAsState()
     val firstVisibleIndex = if (state.scenes.isNotEmpty()) listState.firstVisibleItemIndex + 1 else 0
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var advancedFilter by remember { mutableStateOf(AdvancedFilterState()) }
     var searchQuery by remember { mutableStateOf("") }
 
-    LaunchedEffect(playlist?.id, tagId, performerId) {
-        viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId)
+    val currentKey = remember(playlist?.savedFilter?.savedFilter?.id, playlist?.id, tagId, performerId, studioId, groupId) {
+        "${playlist?.savedFilter?.savedFilter?.id ?: playlist?.id}_${tagId}_${performerId}_${studioId}_${groupId}"
+    }
+
+    LaunchedEffect(currentKey) {
+        if (state.activeKey != currentKey || state.scenes.isEmpty()) {
+            viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx > 0 || off > 0) {
+                    viewModel.savedScrollIndex = idx
+                    viewModel.savedScrollOffset = off
+                }
+            }
+    }
+
+    LaunchedEffect(state.scenes, viewModel.savedScrollIndex) {
+        if (state.scenes.isNotEmpty() && viewModel.savedScrollIndex > 0) {
+            val targetIdx = viewModel.savedScrollIndex.coerceAtMost(state.scenes.size - 1)
+            listState.scrollToItem(targetIdx, viewModel.savedScrollOffset)
+        }
     }
 
     LaunchedEffect(refreshSceneId) {
@@ -256,7 +283,7 @@ fun SceneListScreen(
             return@LaunchedEffect
         }
         delay(400.milliseconds)
-        viewModel.searchScenes(searchQuery, serverUrl, apiKey, username, password, playlist?.savedFilter)
+        viewModel.searchScenes(searchQuery, serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
     }
 
     Scaffold(
@@ -276,8 +303,14 @@ fun SceneListScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = { showFilterSheet = true }
+                    ) {
+                        FilterIcon()
+                    }
+
+                    IconButton(
                         onClick = {
-                            viewModel.toggleSortDirection(serverUrl, apiKey, username, password, playlist?.savedFilter)
+                            viewModel.toggleSortDirection(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
                         }
                     ) {
                         DirectionArrowIcon(isDescending = state.activeDirection == SortDirectionEnum.DESC)
@@ -295,7 +328,7 @@ fun SceneListScreen(
                                 text = { Text("Play All") },
                                 onClick = {
                                     showOverflowMenu = false
-                                    viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
+                                    viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId) { allScenes ->
                                         onPlayAll(allScenes)
                                     }
                                 }
@@ -304,7 +337,7 @@ fun SceneListScreen(
                                 text = { Text("Shuffle") },
                                 onClick = {
                                     showOverflowMenu = false
-                                    viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter) { allScenes ->
+                                    viewModel.fetchAllMatchingScenes(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId) { allScenes ->
                                         onPlayRandom(allScenes)
                                     }
                                 }
@@ -320,7 +353,7 @@ fun SceneListScreen(
                                 "updated_at" to "Updated At",
                                 "created_at" to "Date Added",
                                 "title" to "Title",
-                                "rating100" to "Rating",
+                                "rating" to "Rating",
                                 "o_counter" to "O Count",
                                 "duration" to "Duration",
                                 "filesize" to "File Size",
@@ -344,7 +377,7 @@ fun SceneListScreen(
                                     },
                                     onClick = {
                                         showOverflowMenu = false
-                                        viewModel.selectSortField(key, serverUrl, apiKey, username, password, playlist?.savedFilter)
+                                        viewModel.selectSortField(key, serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
                                     }
                                 )
                             }
@@ -378,7 +411,7 @@ fun SceneListScreen(
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = { viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter) }) {
+                        Button(onClick = { viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId) }) {
                             Text("Retry")
                         }
                     }
@@ -432,7 +465,7 @@ fun SceneListScreen(
                                 itemsIndexed(state.scenes) { index, scene ->
                                     if (state.scenes.isNotEmpty() && index >= state.scenes.size - 3 && state.canLoadMore && !state.isFetchingNextPage) {
                                         LaunchedEffect(index) {
-                                            viewModel.loadNextPage(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId)
+                                            viewModel.loadNextPage(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
                                         }
                                     }
 
@@ -491,6 +524,17 @@ fun SceneListScreen(
                     }
                 }
             }
+        }
+
+        if (showFilterSheet) {
+            SceneFilterBottomSheet(
+                initialFilter = advancedFilter,
+                onApplyFilter = { newFilter ->
+                    advancedFilter = newFilter
+                    viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId, advancedFilter)
+                },
+                onDismiss = { showFilterSheet = false }
+            )
         }
     }
 }
@@ -747,6 +791,24 @@ fun SceneCard(
                         )
                     }
                 }
+
+                val resumeSec = scene.resume_time ?: 0.0
+                val totalSec = videoFile?.duration ?: 0.0
+                val watchProgress = if (totalSec > 0.0 && resumeSec > 5.0 && resumeSec < totalSec - 10.0) {
+                    (resumeSec / totalSec).toFloat().coerceIn(0f, 1f)
+                } else 0f
+
+                if (watchProgress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { watchProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .align(Alignment.BottomCenter),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Black.copy(alpha = 0.5f)
+                    )
+                }
             }
 
             Column(
@@ -879,5 +941,17 @@ fun SceneCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun FilterIcon(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Canvas(modifier = modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = 2f.dp.toPx()
+        drawLine(color = color, start = Offset(w * 0.15f, h * 0.3f), end = Offset(w * 0.85f, h * 0.3f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.3f, h * 0.6f), end = Offset(w * 0.7f, h * 0.6f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.45f, h * 0.85f), end = Offset(w * 0.55f, h * 0.85f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
     }
 }

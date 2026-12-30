@@ -64,6 +64,29 @@ fun PerformerIcon(modifier: Modifier = Modifier, color: Color = MaterialTheme.co
 }
 
 @Composable
+fun StudioIcon(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    Canvas(modifier = modifier.size(28.dp)) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = 2.5f.dp.toPx()
+        drawRect(color = color, topLeft = Offset(w * 0.15f, h * 0.2f), size = Size(w * 0.7f, h * 0.6f), style = Stroke(width = strokeWidth))
+        drawLine(color = color, start = Offset(w * 0.35f, h * 0.8f), end = Offset(w * 0.35f, h * 0.95f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.65f, h * 0.8f), end = Offset(w * 0.65f, h * 0.95f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+fun GroupIcon(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    Canvas(modifier = modifier.size(28.dp)) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = 2.5f.dp.toPx()
+        drawCircle(color = color, radius = w * 0.25f, center = Offset(w * 0.35f, h * 0.5f), style = Stroke(width = strokeWidth))
+        drawCircle(color = color, radius = w * 0.25f, center = Offset(w * 0.65f, h * 0.5f), style = Stroke(width = strokeWidth))
+    }
+}
+
+@Composable
 fun PlaylistsIcon(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
     Canvas(modifier = modifier.size(28.dp)) {
         val w = size.width
@@ -97,6 +120,8 @@ fun AppHomeScreen(
     onNavigateToOAnalytics: () -> Unit,
     onNavigateToTags: () -> Unit,
     onNavigateToPerformers: () -> Unit,
+    onNavigateToStudios: () -> Unit,
+    onNavigateToGroups: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     Scaffold(
@@ -158,7 +183,29 @@ fun AppHomeScreen(
                 )
             }
 
-            // Row 3: 5. Settings
+            // Row 3: 5. Studios, 6. Groups
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GridFeatureCard(
+                    title = "Studios",
+                    subtitle = "Studio Explorer",
+                    icon = { color -> StudioIcon(color = color) },
+                    modifier = Modifier.weight(1f),
+                    onClick = onNavigateToStudios
+                )
+
+                GridFeatureCard(
+                    title = "Groups",
+                    subtitle = "Series & Collections",
+                    icon = { color -> GroupIcon(color = color) },
+                    modifier = Modifier.weight(1f),
+                    onClick = onNavigateToGroups
+                )
+            }
+
+            // Row 4: 7. Settings
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
