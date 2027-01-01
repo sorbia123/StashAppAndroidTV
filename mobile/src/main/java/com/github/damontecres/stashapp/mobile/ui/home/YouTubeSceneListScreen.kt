@@ -24,8 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import com.github.damontecres.stashapp.mobile.ui.player.formatBytes
 import com.github.damontecres.stashapp.mobile.util.formatResolution
-import com.youtubeplayer.VideoListItem
-import com.youtubeplayer.screen.VideoListScreen
+import com.videoplayer.model.VideoListItem
+import com.videoplayer.model.VideoListPagination
+import com.videoplayer.model.VideoListFastScroll
+import com.videoplayer.model.VideoListThumbnailOverlays
+import com.videoplayer.model.VideoListDefaults
+import com.videoplayer.rememberVideoListState
+import com.videoplayer.screen.VideoListScreen
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -124,22 +129,141 @@ fun YouTubeSceneListScreen(
         }
     }
 
+    val listState = rememberVideoListState(
+        gridState = gridState,
+        config = VideoListDefaults.config()
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
         VideoListScreen(
             items = videoListItems,
-            gridState = gridState,
-            onLoadMore = {
-                if (state.canLoadMore && !state.isFetchingNextPage) {
-                    viewModel.loadNextPage(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
+            state = listState,
+            pagination = VideoListPagination(
+                totalItemCount = state.totalCount,
+                hasMore = state.canLoadMore,
+                isLoadingMore = state.isFetchingNextPage,
+                onLoadMore = {
+                    if (state.canLoadMore && !state.isFetchingNextPage) {
+                        viewModel.loadNextPage(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
+                    }
                 }
-            },
-            hasMore = state.canLoadMore,
-            isLoadingMore = state.isFetchingNextPage,
-            isRefreshing = state.isLoading,
-            onRefresh = {
-                viewModel.refresh(serverUrl, apiKey, username, password, playlist?.savedFilter, tagId, performerId, studioId, groupId)
-            },
-            thumbnailHeaders = mapOf("ApiKey" to apiKey),
+            ),
+            fastScroll = VideoListFastScroll(
+                onJumpToIndex = { targetIndex: Int -> }
+            ),
+            thumbnailOverlays = VideoListThumbnailOverlays(
+                topStart = { item, _ ->
+                    val scene = state.scenes.find { it.id == item.id }
+                    val playCount = scene?.play_count ?: scene?.play_history?.size ?: 0
+                    if (playCount > 0) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.75f),
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier.padding(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                EyeIcon(color = Color.White)
+                                Text(
+                                    text = "$playCount",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                },
+                topEnd = { item, _ ->
+                    val scene = state.scenes.find { it.id == item.id }
+                    val rating = scene?.rating100
+                    val oCount = scene?.o_counter ?: scene?.o_history?.size ?: 0
+                    if (rating != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier.padding(6.dp)
+                        ) {
+                            Text(
+                                text = "★ $rating",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (oCount > 0) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier.padding(6.dp)
+                        ) {
+                            Text(
+                                text = "$oCount Os",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                },
+                bottomStart = { item, _ ->
+                    val scene = state.scenes.find { it.id == item.id }
+                    val height = scene?.files?.firstOrNull()?.videoFile?.height
+                    val res = formatResolution(height)
+                    if (res.isNotBlank()) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.75f),
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier.padding(6.dp)
+                        ) {
+                            Text(
+                                text = res,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                },
+                bottomEnd = { item, _ ->
+                    val scene = state.scenes.find { it.id == item.id }
+                    val resumeSec = scene?.resume_time ?: 0.0
+                    val totalSec = scene?.files?.firstOrNull()?.videoFile?.duration ?: 0.0
+                    val watchProgress = if (totalSec > 0.0 && resumeSec > 5.0 && resumeSec < totalSec - 10.0) {
+                        (resumeSec / totalSec).toFloat().coerceIn(0f, 1f)
+                    } else 0f
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (item.durationLabel.isNotBlank()) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier.padding(6.dp)
+                            ) {
+                                Text(
+                                    text = item.durationLabel,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (watchProgress > 0f) {
+                            LinearProgressIndicator(
+                                progress = { watchProgress },
+                                modifier = Modifier
+                                    .width(60.dp)
+                                    .height(3.dp)
+                                    .padding(end = 6.dp, bottom = 2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.Black.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            ),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     BackArrowIcon()
@@ -238,117 +362,6 @@ fun YouTubeSceneListScreen(
                     )
                 }
             },
-            thumbnailTopStartOverlay = { item, _ ->
-                val scene = state.scenes.find { it.id == item.id }
-                val playCount = scene?.play_count ?: scene?.play_history?.size ?: 0
-                if (playCount > 0) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.75f),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.padding(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            EyeIcon(color = Color.White)
-                            Text(
-                                text = "$playCount",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
-            },
-            thumbnailTopEndOverlay = { item, _ ->
-                val scene = state.scenes.find { it.id == item.id }
-                val rating = scene?.rating100
-                val oCount = scene?.o_counter ?: scene?.o_history?.size ?: 0
-                if (rating != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.padding(6.dp)
-                    ) {
-                        Text(
-                            text = "★ $rating",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                } else if (oCount > 0) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.padding(6.dp)
-                    ) {
-                        Text(
-                            text = "$oCount Os",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            },
-            thumbnailBottomStartOverlay = { item, _ ->
-                val scene = state.scenes.find { it.id == item.id }
-                val height = scene?.files?.firstOrNull()?.videoFile?.height
-                val res = formatResolution(height)
-                if (res.isNotBlank()) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.75f),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.padding(6.dp)
-                    ) {
-                        Text(
-                            text = res,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            },
-            thumbnailBottomEndOverlay = { item, _ ->
-                val scene = state.scenes.find { it.id == item.id }
-                val resumeSec = scene?.resume_time ?: 0.0
-                val totalSec = scene?.files?.firstOrNull()?.videoFile?.duration ?: 0.0
-                val watchProgress = if (totalSec > 0.0 && resumeSec > 5.0 && resumeSec < totalSec - 10.0) {
-                    (resumeSec / totalSec).toFloat().coerceIn(0f, 1f)
-                } else 0f
-
-                Column(horizontalAlignment = Alignment.End) {
-                    if (item.durationLabel.isNotBlank()) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.85f),
-                            shape = MaterialTheme.shapes.extraSmall,
-                            modifier = Modifier.padding(6.dp)
-                        ) {
-                            Text(
-                                text = item.durationLabel,
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    if (watchProgress > 0f) {
-                        LinearProgressIndicator(
-                            progress = { watchProgress },
-                            modifier = Modifier
-                                .width(60.dp)
-                                .height(3.dp)
-                                .padding(end = 6.dp, bottom = 2.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.Black.copy(alpha = 0.5f)
-                        )
-                    }
-                }
-            },
             onItemClick = { item ->
                 val scene = state.scenes.find { it.id == item.id }
                 if (scene != null) {
@@ -376,14 +389,6 @@ fun YouTubeSceneListScreen(
                             )
                         }
                     }
-                }
-            },
-            fastScrollbarLabel = { index, item ->
-                val scene = if (item != null) state.scenes.find { it.id == item.id } else null
-                if (item != null) {
-                    formatFastScrollbarLabel(item, scene, state.activeSort, index)
-                } else {
-                    "${index + 1}"
                 }
             },
             modifier = Modifier.fillMaxSize()

@@ -15,10 +15,16 @@ import com.github.damontecres.stashapp.mobile.api.type.PerformerCreateInput
 import com.github.damontecres.stashapp.mobile.api.type.SceneUpdateInput
 import com.github.damontecres.stashapp.mobile.api.type.TagCreateInput
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.throwIfError
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -35,6 +41,9 @@ class ScenePlayerViewModel : ViewModel() {
     private val _state = MutableStateFlow(ScenePlayerState())
     val state: StateFlow<ScenePlayerState> = _state.asStateFlow()
 
+    private var tagSearchJob: Job? = null
+    private var performerSearchJob: Job? = null
+
     fun recordSceneActivity(
         serverUrl: String,
         apiKey: String,
@@ -50,13 +59,16 @@ class ScenePlayerViewModel : ViewModel() {
                 val resumeTimeSec = (positionMs / 1000.0).coerceAtLeast(0.0)
                 val playDurationSec = if (durationMs > 0) durationMs / 1000.0 else null
 
-                apolloClient.mutation(
+                val response = apolloClient.mutation(
                     SceneSaveActivityMutation(
                         scene_id = sceneId,
                         resume_time = resumeTimeSec,
                         play_duration = playDurationSec
                     )
                 ).execute()
+                response.throwIfError("Failed to record scene activity")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to record scene activity")
             }
@@ -83,12 +95,15 @@ class ScenePlayerViewModel : ViewModel() {
                     )
                 ).execute()
 
+                response.throwIfError("Failed to increment play count")
                 val newCount = response.data?.sceneAddPlay?.count
                 if (newCount != null) {
                     withContext(Dispatchers.Main) {
                         onSuccess(newCount)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to increment play count")
             }
@@ -96,11 +111,12 @@ class ScenePlayerViewModel : ViewModel() {
     }
 
     fun searchTags(serverUrl: String, apiKey: String, username: String, password: String, query: String) {
+        tagSearchJob?.cancel()
         if (query.isBlank()) {
-            _state.value = _state.value.copy(tagSuggestions = emptyList())
+            _state.update { it.copy(tagSuggestions = emptyList()) }
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        tagSearchJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
                 val response = apolloClient.query(
@@ -110,8 +126,10 @@ class ScenePlayerViewModel : ViewModel() {
                         ids = null
                     )
                 ).execute()
-                val tags = response.data?.findTags?.tags.orEmpty()
-                _state.value = _state.value.copy(tagSuggestions = tags)
+                val tags = response.requireData("Failed to search tags").findTags.tags
+                _state.update { it.copy(tagSuggestions = tags) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to search tags")
             }
@@ -119,11 +137,12 @@ class ScenePlayerViewModel : ViewModel() {
     }
 
     fun searchPerformers(serverUrl: String, apiKey: String, username: String, password: String, query: String) {
+        performerSearchJob?.cancel()
         if (query.isBlank()) {
-            _state.value = _state.value.copy(performerSuggestions = emptyList())
+            _state.update { it.copy(performerSuggestions = emptyList()) }
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        performerSearchJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
                 val response = apolloClient.query(
@@ -133,8 +152,10 @@ class ScenePlayerViewModel : ViewModel() {
                         ids = null
                     )
                 ).execute()
-                val performers = response.data?.findPerformers?.performers.orEmpty()
-                _state.value = _state.value.copy(performerSuggestions = performers)
+                val performers = response.requireData("Failed to search performers").findPerformers.performers
+                _state.update { it.copy(performerSuggestions = performers) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to search performers")
             }
@@ -154,7 +175,6 @@ class ScenePlayerViewModel : ViewModel() {
                 val trimmed = tagName.trim()
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
-                // First search to check if tag exists
                 val searchResponse = apolloClient.query(
                     FindTagsQuery(
                         filter = FindFilterType(q = Optional.present(trimmed)),
@@ -163,20 +183,25 @@ class ScenePlayerViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val existingTags = searchResponse.data?.findTags?.tags.orEmpty()
+                val existingTags = searchResponse.requireData("Failed to search tags").findTags.tags
                 val match = existingTags.find { it.name.equals(trimmed, ignoreCase = true) }
 
                 if (match != null) {
-                    onResult(match.id, match.name)
+                    withContext(Dispatchers.Main) {
+                        onResult(match.id, match.name)
+                    }
                     return@launch
                 }
 
-                // Create new tag only when there is no existing tag of the entered name
                 val mutationResponse = apolloClient.mutation(
                     CreateTagMutation(
                         input = TagCreateInput(name = trimmed)
                     )
                 ).execute()
+
+                if (mutationResponse.exception != null) {
+                    mutationResponse.throwIfError("Failed to create tag")
+                }
 
                 if (mutationResponse.hasErrors()) {
                     val searchAgainResponse = apolloClient.query(
@@ -186,23 +211,28 @@ class ScenePlayerViewModel : ViewModel() {
                             ids = null
                         )
                     ).execute()
-                    val found = searchAgainResponse.data?.findTags?.tags.orEmpty()
+                    val found = searchAgainResponse.requireData("Failed to search tags").findTags.tags
                         .find { it.name.equals(trimmed, ignoreCase = true) }
                     if (found != null) {
-                        onResult(found.id, found.name)
+                        withContext(Dispatchers.Main) {
+                            onResult(found.id, found.name)
+                        }
                         return@launch
                     }
-                    val err = mutationResponse.errors?.firstOrNull()?.message ?: "Failed to create tag"
-                    throw Exception(err)
+                    mutationResponse.throwIfError("Failed to create tag")
                 }
 
                 val created = mutationResponse.data?.tagCreate
                 if (created != null) {
-                    onResult(created.id, created.name)
+                    withContext(Dispatchers.Main) {
+                        onResult(created.id, created.name)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to get or create tag")
-                _state.value = _state.value.copy(saveError = e.localizedMessage ?: "Failed to create tag")
+                _state.update { it.copy(saveError = e.toGraphQLUserMessage("Failed to create tag")) }
             }
         }
     }
@@ -220,7 +250,6 @@ class ScenePlayerViewModel : ViewModel() {
                 val trimmed = performerName.trim()
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
-                // First search to check if performer exists
                 val searchResponse = apolloClient.query(
                     FindPerformersQuery(
                         filter = FindFilterType(q = Optional.present(trimmed)),
@@ -229,20 +258,25 @@ class ScenePlayerViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val existingPerformers = searchResponse.data?.findPerformers?.performers.orEmpty()
+                val existingPerformers = searchResponse.requireData("Failed to search performers").findPerformers.performers
                 val match = existingPerformers.find { it.name.equals(trimmed, ignoreCase = true) }
 
                 if (match != null) {
-                    onResult(match.id, match.name)
+                    withContext(Dispatchers.Main) {
+                        onResult(match.id, match.name)
+                    }
                     return@launch
                 }
 
-                // Create new performer when no existing performer matches
                 val mutationResponse = apolloClient.mutation(
                     CreatePerformerMutation(
                         input = PerformerCreateInput(name = trimmed)
                     )
                 ).execute()
+
+                if (mutationResponse.exception != null) {
+                    mutationResponse.throwIfError("Failed to create performer")
+                }
 
                 if (mutationResponse.hasErrors()) {
                     val searchAgainResponse = apolloClient.query(
@@ -252,23 +286,28 @@ class ScenePlayerViewModel : ViewModel() {
                             ids = null
                         )
                     ).execute()
-                    val found = searchAgainResponse.data?.findPerformers?.performers.orEmpty()
+                    val found = searchAgainResponse.requireData("Failed to search performers").findPerformers.performers
                         .find { it.name.equals(trimmed, ignoreCase = true) }
                     if (found != null) {
-                        onResult(found.id, found.name)
+                        withContext(Dispatchers.Main) {
+                            onResult(found.id, found.name)
+                        }
                         return@launch
                     }
-                    val err = mutationResponse.errors?.firstOrNull()?.message ?: "Failed to create performer"
-                    throw Exception(err)
+                    mutationResponse.throwIfError("Failed to create performer")
                 }
 
                 val created = mutationResponse.data?.performerCreate
                 if (created != null) {
-                    onResult(created.id, created.name)
+                    withContext(Dispatchers.Main) {
+                        onResult(created.id, created.name)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to get or create performer")
-                _state.value = _state.value.copy(saveError = e.localizedMessage ?: "Failed to create performer")
+                _state.update { it.copy(saveError = e.toGraphQLUserMessage("Failed to create performer")) }
             }
         }
     }
@@ -288,7 +327,7 @@ class ScenePlayerViewModel : ViewModel() {
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.value = _state.value.copy(isSaving = true, saveError = null, saveSuccess = false)
+                _state.update { it.copy(isSaving = true, saveError = null, saveSuccess = false) }
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
                 val input = SceneUpdateInput(
@@ -301,17 +340,17 @@ class ScenePlayerViewModel : ViewModel() {
                 )
 
                 val response = apolloClient.mutation(UpdateSceneMutation(input)).execute()
+                response.throwIfError("Failed to save scene")
 
-                if (response.hasErrors()) {
-                    val err = response.errors?.firstOrNull()?.message ?: "GraphQL error"
-                    throw Exception(err)
+                _state.update { it.copy(isSaving = false, saveSuccess = true, saveError = null) }
+                withContext(Dispatchers.Main) {
+                    onSuccess()
                 }
-
-                _state.value = _state.value.copy(isSaving = false, saveSuccess = true)
-                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to update scene")
-                _state.value = _state.value.copy(isSaving = false, saveError = e.localizedMessage ?: "Failed to save scene")
+                _state.update { it.copy(isSaving = false, saveError = e.toGraphQLUserMessage("Failed to save scene")) }
             }
         }
     }

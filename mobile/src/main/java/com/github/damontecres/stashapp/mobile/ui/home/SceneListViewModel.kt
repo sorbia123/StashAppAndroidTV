@@ -13,8 +13,12 @@ import com.github.damontecres.stashapp.mobile.api.type.ResolutionCriterionInput
 import com.github.damontecres.stashapp.mobile.api.type.SceneFilterType
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
 import com.github.damontecres.stashapp.mobile.util.FilterParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +49,10 @@ class SceneListViewModel : ViewModel() {
     var savedScrollIndex: Int = 0
     var savedScrollOffset: Int = 0
 
+    private var refreshJob: Job? = null
+    private var loadPageJob: Job? = null
+    private var fetchAllJob: Job? = null
+
     private fun buildSceneFilter(
         savedFilter: FindSavedFiltersQuery.FindSavedFilter?,
         tagId: String?,
@@ -65,20 +73,83 @@ class SceneListViewModel : ViewModel() {
         if (advancedFilter != null) {
             val ratingInput = if (advancedFilter.minRating != null) {
                 IntCriterionInput(value = advancedFilter.minRating, modifier = CriterionModifier.GREATER_THAN)
-            } else null
+            } else sceneFilter?.rating100?.getOrNull()
 
             val resInput = if (advancedFilter.resolution != null) {
                 ResolutionCriterionInput(value = advancedFilter.resolution, modifier = CriterionModifier.EQUALS)
-            } else null
+            } else sceneFilter?.resolution?.getOrNull()
+
+            val minDurSec = advancedFilter.minDurationMinutes?.times(60)
+            val maxDurSec = advancedFilter.maxDurationMinutes?.times(60)
+            val durationInput = when {
+                (minDurSec != null) && (maxDurSec != null) -> IntCriterionInput(
+                    value = minDurSec,
+                    value2 = Optional.present(maxDurSec),
+                    modifier = CriterionModifier.BETWEEN
+                )
+                minDurSec != null -> IntCriterionInput(value = minDurSec, modifier = CriterionModifier.GREATER_THAN)
+                maxDurSec != null -> IntCriterionInput(value = maxDurSec, modifier = CriterionModifier.LESS_THAN)
+                else -> sceneFilter?.duration?.getOrNull()
+            }
+
+            val oCounterInput = if (advancedFilter.minOCounter != null) {
+                IntCriterionInput(value = advancedFilter.minOCounter, modifier = CriterionModifier.GREATER_THAN)
+            } else sceneFilter?.o_counter?.getOrNull()
+
+            val organizedValue = advancedFilter.organized ?: sceneFilter?.organized?.getOrNull()
+
+            val hasMarkersValue = when (advancedFilter.hasMarkers) {
+                true -> "true"
+                false -> "false"
+                null -> sceneFilter?.has_markers?.getOrNull()
+            }
+
+            val performerFavoriteValue = advancedFilter.performerFavorite ?: sceneFilter?.performer_favorite?.getOrNull()
 
             sceneFilter = SceneFilterType(
-                rating100 = Optional.presentIfNotNull(ratingInput),
-                resolution = Optional.presentIfNotNull(resInput),
-                organized = Optional.presentIfNotNull(advancedFilter.organized),
-                tags = sceneFilter?.tags ?: Optional.absent(),
+                AND = sceneFilter?.AND ?: Optional.absent(),
+                OR = sceneFilter?.OR ?: Optional.absent(),
+                NOT = sceneFilter?.NOT ?: Optional.absent(),
                 performers = sceneFilter?.performers ?: Optional.absent(),
+                tags = sceneFilter?.tags ?: Optional.absent(),
                 studios = sceneFilter?.studios ?: Optional.absent(),
-                groups = sceneFilter?.groups ?: Optional.absent()
+                groups = sceneFilter?.groups ?: Optional.absent(),
+                movies = sceneFilter?.movies ?: Optional.absent(),
+                galleries = sceneFilter?.galleries ?: Optional.absent(),
+                rating100 = Optional.presentIfNotNull(ratingInput),
+                o_counter = Optional.presentIfNotNull(oCounterInput),
+                play_count = sceneFilter?.play_count ?: Optional.absent(),
+                play_duration = sceneFilter?.play_duration ?: Optional.absent(),
+                duration = Optional.presentIfNotNull(durationInput),
+                date = sceneFilter?.date ?: Optional.absent(),
+                created_at = sceneFilter?.created_at ?: Optional.absent(),
+                updated_at = sceneFilter?.updated_at ?: Optional.absent(),
+                last_played_at = sceneFilter?.last_played_at ?: Optional.absent(),
+                organized = Optional.presentIfNotNull(organizedValue),
+                has_markers = Optional.presentIfNotNull(hasMarkersValue),
+                is_missing = sceneFilter?.is_missing ?: Optional.absent(),
+                title = sceneFilter?.title ?: Optional.absent(),
+                code = sceneFilter?.code ?: Optional.absent(),
+                details = sceneFilter?.details ?: Optional.absent(),
+                director = sceneFilter?.director ?: Optional.absent(),
+                url = sceneFilter?.url ?: Optional.absent(),
+                path = sceneFilter?.path ?: Optional.absent(),
+                resolution = Optional.presentIfNotNull(resInput),
+                orientation = sceneFilter?.orientation ?: Optional.absent(),
+                framerate = sceneFilter?.framerate ?: Optional.absent(),
+                bitrate = sceneFilter?.bitrate ?: Optional.absent(),
+                file_count = sceneFilter?.file_count ?: Optional.absent(),
+                video_codec = sceneFilter?.video_codec ?: Optional.absent(),
+                audio_codec = sceneFilter?.audio_codec ?: Optional.absent(),
+                oshash = sceneFilter?.oshash ?: Optional.absent(),
+                checksum = sceneFilter?.checksum ?: Optional.absent(),
+                phash_distance = sceneFilter?.phash_distance ?: Optional.absent(),
+                duplicated = sceneFilter?.duplicated ?: Optional.absent(),
+                tag_count = sceneFilter?.tag_count ?: Optional.absent(),
+                performer_tags = sceneFilter?.performer_tags ?: Optional.absent(),
+                performer_favorite = Optional.presentIfNotNull(performerFavoriteValue),
+                performer_age = sceneFilter?.performer_age ?: Optional.absent(),
+                performer_count = sceneFilter?.performer_count ?: Optional.absent()
             )
         }
         return sceneFilter
@@ -110,6 +181,7 @@ class SceneListViewModel : ViewModel() {
         _state.update { curr ->
             curr.copy(
                 isLoading = true,
+                isFetchingNextPage = false,
                 currentPage = 1,
                 canLoadMore = false,
                 totalCount = 0,
@@ -118,11 +190,14 @@ class SceneListViewModel : ViewModel() {
                 searchQuery = effectiveQuery,
                 activeKey = filterKey,
                 scenes = emptyList(),
+                error = null,
                 advancedFilter = advancedFilter ?: curr.advancedFilter
             )
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        refreshJob?.cancel()
+        loadPageJob?.cancel()
+        refreshJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
                 val currentAdvanced = _state.value.advancedFilter
@@ -151,8 +226,9 @@ class SceneListViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val allScenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
-                val totalCount = response.data?.findScenes?.count ?: allScenes.size
+                val data = response.requireData("Failed to load scenes")
+                val allScenes = data.findScenes.scenes.map { it.slimSceneData }
+                val totalCount = data.findScenes.count
 
                 _state.update { curr ->
                     curr.copy(
@@ -161,16 +237,19 @@ class SceneListViewModel : ViewModel() {
                         currentPage = if (isExpensiveSort) 2 else 1,
                         canLoadMore = isExpensiveSort && allScenes.size < totalCount,
                         totalCount = totalCount,
-                        scenes = allScenes
+                        scenes = allScenes,
+                        error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to refresh scenes")
                 _state.update { curr ->
                     curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
-                        error = e.localizedMessage ?: "Failed to load scenes"
+                        error = e.toGraphQLUserMessage("Failed to load scenes")
                     )
                 }
             }
@@ -195,7 +274,7 @@ class SceneListViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val fetched = response.data?.findScenes?.scenes?.firstOrNull()?.slimSceneData
+                val fetched = response.requireData("Failed to refresh scene").findScenes.scenes.firstOrNull()?.slimSceneData
                 if (fetched != null) {
                     _state.update { curr ->
                         val currentList = curr.scenes.toMutableList()
@@ -206,6 +285,8 @@ class SceneListViewModel : ViewModel() {
                         curr.copy(scenes = currentList)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to refresh single scene $sceneId")
             }
@@ -290,7 +371,8 @@ class SceneListViewModel : ViewModel() {
         groupId: String? = null,
         onReady: (List<SlimSceneData>) -> Unit
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        fetchAllJob?.cancel()
+        fetchAllJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
                 val savedFind = savedFilter?.savedFilter?.find_filter
@@ -315,10 +397,12 @@ class SceneListViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val allScenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
+                val allScenes = response.requireData("Failed to load playback queue").findScenes.scenes.map { it.slimSceneData }
                 withContext(Dispatchers.Main) {
                     onReady(allScenes)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to fetch all matching scenes for playback queue")
                 withContext(Dispatchers.Main) {
@@ -341,9 +425,10 @@ class SceneListViewModel : ViewModel() {
     ) {
         if (_state.value.isFetchingNextPage || !_state.value.canLoadMore) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadPageJob?.cancel()
+        loadPageJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.update { it.copy(isFetchingNextPage = true) }
+                _state.update { it.copy(isFetchingNextPage = true, error = null) }
                 val nextPage = _state.value.currentPage
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
@@ -370,32 +455,31 @@ class SceneListViewModel : ViewModel() {
                     )
                 ).execute()
 
-                if (response.hasErrors()) {
-                    val err = response.errors?.firstOrNull()?.message ?: "GraphQL error"
-                    throw Exception(err)
-                }
-
-                val newScenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
-                val totalCount = response.data?.findScenes?.count ?: 0
+                val data = response.requireData("Failed to load scenes")
+                val newScenes = data.findScenes.scenes.map { it.slimSceneData }
+                val totalCount = data.findScenes.count
 
                 _state.update { curr ->
-                    val combined = curr.scenes + newScenes
+                    val combined = (curr.scenes + newScenes).distinctBy { it.id }
                     curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
                         currentPage = nextPage + 1,
                         canLoadMore = newScenes.isNotEmpty() && combined.size < totalCount,
                         totalCount = totalCount,
-                        scenes = combined
+                        scenes = combined,
+                        error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load scenes page")
                 _state.update { curr ->
                     curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
-                        error = e.localizedMessage ?: "Failed to load scenes"
+                        error = e.toGraphQLUserMessage("Failed to load scenes")
                     )
                 }
             }
@@ -416,9 +500,10 @@ class SceneListViewModel : ViewModel() {
     ) {
         if (_state.value.isFetchingNextPage) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadPageJob?.cancel()
+        loadPageJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.update { it.copy(isFetchingNextPage = true) }
+                _state.update { it.copy(isFetchingNextPage = true, error = null) }
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
                 val savedFind = savedFilter?.savedFilter?.find_filter
@@ -444,8 +529,9 @@ class SceneListViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val newScenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
-                val totalCount = response.data?.findScenes?.count ?: 0
+                val data = response.requireData("Failed to jump to page $targetPage")
+                val newScenes = data.findScenes.scenes.map { it.slimSceneData }
+                val totalCount = data.findScenes.count
 
                 _state.update { curr ->
                     val currentMap = curr.scenes.associateBy { it.id }.toMutableMap()
@@ -457,15 +543,19 @@ class SceneListViewModel : ViewModel() {
                         currentPage = (targetPage + 1).coerceAtMost(maxOf(1, (totalCount + 19) / 20)),
                         canLoadMore = mergedList.size < totalCount,
                         totalCount = totalCount,
-                        scenes = mergedList
+                        scenes = mergedList,
+                        error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to jump to page $targetPage")
                 _state.update { curr ->
                     curr.copy(
                         isLoading = false,
-                        isFetchingNextPage = false
+                        isFetchingNextPage = false,
+                        error = e.toGraphQLUserMessage("Failed to load page $targetPage")
                     )
                 }
             }

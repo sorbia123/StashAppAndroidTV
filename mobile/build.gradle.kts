@@ -109,7 +109,7 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.previewseekbar)
     implementation(libs.previewseekbar.media3)
-    implementation("com.github.saravana-git:compose-youtube-video-player:1.0.0-alpha9")
+    implementation("com.github.saravana-git:compose-youtube-video-player:072945415c")
     implementation(libs.androidx.constraintlayout)
 
     implementation(libs.zoomlayout)

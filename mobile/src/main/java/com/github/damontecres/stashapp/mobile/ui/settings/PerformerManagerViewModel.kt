@@ -7,12 +7,16 @@ import com.github.damontecres.stashapp.mobile.api.FindPerformersQuery
 import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 data class PerformerManagerState(
@@ -32,6 +36,8 @@ class PerformerManagerViewModel : ViewModel() {
     private val _state = MutableStateFlow(PerformerManagerState())
     val state: StateFlow<PerformerManagerState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+
     fun refresh(
         serverUrl: String,
         apiKey: String,
@@ -41,6 +47,7 @@ class PerformerManagerViewModel : ViewModel() {
         sort: String = _state.value.activeSort,
         direction: SortDirectionEnum = _state.value.activeDirection
     ) {
+        loadJob?.cancel()
         _state.value = PerformerManagerState(
             isLoading = true,
             currentPage = 1,
@@ -49,7 +56,8 @@ class PerformerManagerViewModel : ViewModel() {
             activeSort = sort,
             activeDirection = direction,
             searchQuery = query,
-            performers = emptyList()
+            performers = emptyList(),
+            error = null
         )
         loadNextPage(serverUrl, apiKey, username, password)
     }
@@ -85,18 +93,21 @@ class PerformerManagerViewModel : ViewModel() {
         username: String = "",
         password: String = ""
     ) {
-        if (_state.value.isFetchingNextPage || !_state.value.canLoadMore) return
+        val snapshot = _state.value
+        if (snapshot.isFetchingNextPage || !snapshot.canLoadMore) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.value = _state.value.copy(isFetchingNextPage = true)
-                val nextPage = _state.value.currentPage
+                _state.update { it.copy(isFetchingNextPage = true, error = null) }
+                val current = _state.value
+                val nextPage = current.currentPage
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
                 val findFilter = FindFilterType(
-                    q = if (_state.value.searchQuery.isNotBlank()) Optional.present(_state.value.searchQuery) else Optional.absent(),
-                    sort = Optional.present(_state.value.activeSort),
-                    direction = Optional.present(_state.value.activeDirection),
+                    q = if (current.searchQuery.isNotBlank()) Optional.present(current.searchQuery) else Optional.absent(),
+                    sort = Optional.present(current.activeSort),
+                    direction = Optional.present(current.activeDirection),
                     page = Optional.present(nextPage),
                     per_page = Optional.present(30)
                 )
@@ -109,28 +120,31 @@ class PerformerManagerViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val newPerformers = response.data?.findPerformers?.performers.orEmpty()
-                val totalCount = response.data?.findPerformers?.count ?: 0
+                val data = response.requireData("Failed to load performers")
+                val newPerformers = data.findPerformers.performers
+                val totalCount = data.findPerformers.count
 
-                val combined = _state.value.performers + newPerformers
-
-                withContext(Dispatchers.Main) {
-                    _state.value = _state.value.copy(
+                _state.update { curr ->
+                    val combined = (curr.performers + newPerformers).distinctBy { it.id }
+                    curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
                         currentPage = nextPage + 1,
                         canLoadMore = newPerformers.isNotEmpty() && combined.size < totalCount,
                         totalCount = totalCount,
-                        performers = combined
+                        performers = combined,
+                        error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load performers page")
-                withContext(Dispatchers.Main) {
-                    _state.value = _state.value.copy(
+                _state.update { curr ->
+                    curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
-                        error = e.localizedMessage ?: "Failed to load performers"
+                        error = e.toGraphQLUserMessage("Failed to load performers")
                     )
                 }
             }

@@ -33,12 +33,14 @@ import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
 import com.github.damontecres.stashapp.mobile.ui.home.MoreVertIcon
-import com.youtubeplayer.components.VideoPlayer
-import com.youtubeplayer.screen.MultipleVideoPlayerScreen
-import com.youtubeplayer.VideoItem
-import com.youtubeplayer.FullscreenOrientation
-import com.youtubeplayer.VideoPlayerCache
-import com.youtubeplayer.rememberVideoPlayerState
+import com.videoplayer.component.VideoPlayer
+import com.videoplayer.screen.MultipleVideoPlayerScreen
+import com.videoplayer.model.VideoItem
+import com.videoplayer.model.VideoPlayerCallbacks
+import com.videoplayer.model.VideoPlayerSlots
+import com.videoplayer.model.FullscreenOrientation
+import com.videoplayer.VideoPlayerCache
+import com.videoplayer.rememberVideoPlayerState
 import timber.log.Timber
 import com.github.damontecres.stashapp.mobile.ui.scene.SceneHistoryDialog
 import com.github.damontecres.stashapp.mobile.ui.scene.parseTimeToString
@@ -366,48 +368,48 @@ fun YouTubeScenePlayerScreen(
                 .padding(if (isFullscreen || effectiveQueue.size > 1) PaddingValues(0.dp) else paddingValues)
         ) {
             if (isFullscreen) {
-                KeepScreenOnWhilePlaying(exoPlayer)
-                VideoPlayer(
+                val fullScreenPlayerState = rememberVideoPlayerState(
                     exoPlayer = exoPlayer,
+                    prefetchCacheDataSourceFactory = cachedDataSourceFactory
+                )
+                VideoPlayer(
+                    state = fullScreenPlayerState,
                     title = activeScene.titleOrFilename,
-                    currentIndex = currentIndex,
-                    queueSize = effectiveQueue.size,
-                    isFullscreen = true,
-                    fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
-                    onPrevious = {
-                        if (currentIndex > 0) {
-                            exoPlayer.seekTo(currentIndex - 1, 0)
-                        }
-                    },
-                    onNext = {
-                        if (currentIndex < effectiveQueue.size - 1) {
-                            exoPlayer.seekTo(currentIndex + 1, 0)
-                        }
-                    },
-                    onToggleFullscreen = { _: Boolean -> toggleFullscreen() },
-                    onBack = {
-                        toggleFullscreen()
-                    },
+                    callbacks = VideoPlayerCallbacks(
+                        onPrevious = {
+                            if (currentIndex > 0) {
+                                exoPlayer.seekTo(currentIndex - 1, 0)
+                            }
+                        },
+                        onNext = {
+                            if (currentIndex < effectiveQueue.size - 1) {
+                                exoPlayer.seekTo(currentIndex + 1, 0)
+                            }
+                        },
+                        onToggleFullscreen = { toggleFullscreen() },
+                        onBack = { toggleFullscreen() }
+                    ),
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (effectiveQueue.size > 1) {
                 val queuePlayerState = rememberVideoPlayerState(
                     items = youtubeVideoItems,
-                    initialIndex = currentIndex
-                )
-                KeepScreenOnWhilePlaying(queuePlayerState.exoPlayer)
-                MultipleVideoPlayerScreen(
-                    playlist = youtubeVideoItems,
-                    playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
                     initialIndex = currentIndex,
-                    playerState = queuePlayerState,
-                    fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
-                    prefetchCacheDataSourceFactory = cachedDataSourceFactory,
-                    thumbnailHeaders = mapOf("ApiKey" to apiKey),
+                    externalPlayer = exoPlayer,
+                    prefetchCacheDataSourceFactory = cachedDataSourceFactory
+                )
+                MultipleVideoPlayerScreen(
+                    state = queuePlayerState,
+                    playlistTitle = activeScene.titleOrFilename ?: "Playlist Queue",
+                    callbacks = VideoPlayerCallbacks(
+                        onBack = {
+                            exoPlayer.release()
+                            onBack()
+                        }
+                    ),
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                KeepScreenOnWhilePlaying(exoPlayer)
                 Column(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
@@ -415,28 +417,30 @@ fun YouTubeScenePlayerScreen(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        VideoPlayer(
+                        val embeddedPlayerState = rememberVideoPlayerState(
                             exoPlayer = exoPlayer,
+                            prefetchCacheDataSourceFactory = cachedDataSourceFactory
+                        )
+                        VideoPlayer(
+                            state = embeddedPlayerState,
                             title = null,
-                            currentIndex = currentIndex,
-                            queueSize = effectiveQueue.size,
-                            isFullscreen = false,
-                            fullscreenOrientation = FullscreenOrientation.UNSPECIFIED,
-                            onPrevious = {
-                                if (currentIndex > 0) {
-                                    exoPlayer.seekTo(currentIndex - 1, 0)
+                            callbacks = VideoPlayerCallbacks(
+                                onPrevious = {
+                                    if (currentIndex > 0) {
+                                        exoPlayer.seekTo(currentIndex - 1, 0)
+                                    }
+                                },
+                                onNext = {
+                                    if (currentIndex < effectiveQueue.size - 1) {
+                                        exoPlayer.seekTo(currentIndex + 1, 0)
+                                    }
+                                },
+                                onToggleFullscreen = { toggleFullscreen() },
+                                onBack = {
+                                    exoPlayer.release()
+                                    onBack()
                                 }
-                            },
-                            onNext = {
-                                if (currentIndex < effectiveQueue.size - 1) {
-                                    exoPlayer.seekTo(currentIndex + 1, 0)
-                                }
-                            },
-                            onToggleFullscreen = { _: Boolean -> toggleFullscreen() },
-                            onBack = {
-                                exoPlayer.release()
-                                onBack()
-                            },
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
@@ -1004,36 +1008,4 @@ private fun saveRecentTag(context: Context, tagName: String) {
     list.add(0, tagName)
     val updated = list.take(20).joinToString(",")
     prefs.edit().putString("recent_tags_history", updated).apply()
-}
-
-@Composable
-private fun KeepScreenOnWhilePlaying(player: Player) {
-    val view = LocalView.current
-    DisposableEffect(player, view) {
-        fun updateKeepScreenOn() {
-            view.keepScreenOn =
-                player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
-        }
-
-        updateKeepScreenOn()
-
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                updateKeepScreenOn()
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                updateKeepScreenOn()
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                updateKeepScreenOn()
-            }
-        }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            view.keepScreenOn = false
-        }
-    }
 }

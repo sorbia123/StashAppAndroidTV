@@ -18,11 +18,17 @@ import com.github.damontecres.stashapp.mobile.api.PerformerUpdateMutation
 import com.github.damontecres.stashapp.mobile.api.type.PerformerCreateInput
 import com.github.damontecres.stashapp.mobile.api.type.PerformerUpdateInput
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.throwIfError
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -37,6 +43,7 @@ fun PerformerManagerScreen(
     onPerformerClick: (performerId: String, performerName: String) -> Unit,
     viewModel: PerformerManagerViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
 
@@ -226,10 +233,18 @@ fun PerformerManagerScreen(
                                                 scope.launch(Dispatchers.IO) {
                                                     try {
                                                         val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                                        client.mutation(PerformerDestroyMutation(input = com.github.damontecres.stashapp.mobile.api.type.PerformerDestroyInput(id = performer.id))).execute()
-                                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                                        val response = client.mutation(PerformerDestroyMutation(input = com.github.damontecres.stashapp.mobile.api.type.PerformerDestroyInput(id = performer.id))).execute()
+                                                        response.throwIfError("Failed to delete performer")
+                                                        withContext(Dispatchers.Main) {
+                                                            viewModel.refresh(serverUrl, apiKey, username, password)
+                                                        }
+                                                    } catch (e: CancellationException) {
+                                                        throw e
                                                     } catch (e: Exception) {
                                                         Timber.e(e, "Failed to delete performer")
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(context, e.toGraphQLUserMessage("Failed to delete performer"), Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -281,11 +296,19 @@ fun PerformerManagerScreen(
                             scope.launch(Dispatchers.IO) {
                                 try {
                                     val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                    client.mutation(CreatePerformerMutation(input = PerformerCreateInput(name = name))).execute()
-                                    showCreateDialog = false
-                                    viewModel.refresh(serverUrl, apiKey, username, password)
+                                    val response = client.mutation(CreatePerformerMutation(input = PerformerCreateInput(name = name))).execute()
+                                    response.throwIfError("Failed to create performer")
+                                    withContext(Dispatchers.Main) {
+                                        showCreateDialog = false
+                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     Timber.e(e, "Failed to create performer")
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, e.toGraphQLUserMessage("Failed to create performer"), Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
@@ -325,7 +348,7 @@ fun PerformerManagerScreen(
                             scope.launch(Dispatchers.IO) {
                                 try {
                                     val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                    client.mutation(
+                                    val response = client.mutation(
                                         PerformerUpdateMutation(
                                             input = PerformerUpdateInput(
                                                 id = target.id,
@@ -333,10 +356,18 @@ fun PerformerManagerScreen(
                                             )
                                         )
                                     ).execute()
-                                    editPerformerTarget = null
-                                    viewModel.refresh(serverUrl, apiKey, username, password)
+                                    response.throwIfError("Failed to update performer")
+                                    withContext(Dispatchers.Main) {
+                                        editPerformerTarget = null
+                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     Timber.e(e, "Failed to update performer")
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, e.toGraphQLUserMessage("Failed to update performer"), Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }

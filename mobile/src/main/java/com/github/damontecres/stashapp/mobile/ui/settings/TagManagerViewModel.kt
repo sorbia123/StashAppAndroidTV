@@ -7,12 +7,16 @@ import com.github.damontecres.stashapp.mobile.api.FindTagsQuery
 import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 data class TagManagerState(
@@ -32,6 +36,8 @@ class TagManagerViewModel : ViewModel() {
     private val _state = MutableStateFlow(TagManagerState())
     val state: StateFlow<TagManagerState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+
     fun refresh(
         serverUrl: String,
         apiKey: String,
@@ -41,6 +47,7 @@ class TagManagerViewModel : ViewModel() {
         sort: String = _state.value.activeSort,
         direction: SortDirectionEnum = _state.value.activeDirection
     ) {
+        loadJob?.cancel()
         _state.value = TagManagerState(
             isLoading = true,
             currentPage = 1,
@@ -49,7 +56,8 @@ class TagManagerViewModel : ViewModel() {
             activeSort = sort,
             activeDirection = direction,
             searchQuery = query,
-            tags = emptyList()
+            tags = emptyList(),
+            error = null
         )
         loadNextPage(serverUrl, apiKey, username, password)
     }
@@ -85,18 +93,21 @@ class TagManagerViewModel : ViewModel() {
         username: String = "",
         password: String = ""
     ) {
-        if (_state.value.isFetchingNextPage || !_state.value.canLoadMore) return
+        val snapshot = _state.value
+        if (snapshot.isFetchingNextPage || !snapshot.canLoadMore) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.value = _state.value.copy(isFetchingNextPage = true)
-                val nextPage = _state.value.currentPage
+                _state.update { it.copy(isFetchingNextPage = true, error = null) }
+                val current = _state.value
+                val nextPage = current.currentPage
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
                 val findFilter = FindFilterType(
-                    q = if (_state.value.searchQuery.isNotBlank()) Optional.present(_state.value.searchQuery) else Optional.absent(),
-                    sort = Optional.present(_state.value.activeSort),
-                    direction = Optional.present(_state.value.activeDirection),
+                    q = if (current.searchQuery.isNotBlank()) Optional.present(current.searchQuery) else Optional.absent(),
+                    sort = Optional.present(current.activeSort),
+                    direction = Optional.present(current.activeDirection),
                     page = Optional.present(nextPage),
                     per_page = Optional.present(30)
                 )
@@ -109,28 +120,31 @@ class TagManagerViewModel : ViewModel() {
                     )
                 ).execute()
 
-                val newTags = response.data?.findTags?.tags.orEmpty()
-                val totalCount = response.data?.findTags?.count ?: 0
+                val data = response.requireData("Failed to load tags")
+                val newTags = data.findTags.tags
+                val totalCount = data.findTags.count
 
-                val combined = _state.value.tags + newTags
-
-                withContext(Dispatchers.Main) {
-                    _state.value = _state.value.copy(
+                _state.update { curr ->
+                    val combined = (curr.tags + newTags).distinctBy { it.id }
+                    curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
                         currentPage = nextPage + 1,
                         canLoadMore = newTags.isNotEmpty() && combined.size < totalCount,
                         totalCount = totalCount,
-                        tags = combined
+                        tags = combined,
+                        error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load tags page")
-                withContext(Dispatchers.Main) {
-                    _state.value = _state.value.copy(
+                _state.update { curr ->
+                    curr.copy(
                         isLoading = false,
                         isFetchingNextPage = false,
-                        error = e.localizedMessage ?: "Failed to load tags"
+                        error = e.toGraphQLUserMessage("Failed to load tags")
                     )
                 }
             }

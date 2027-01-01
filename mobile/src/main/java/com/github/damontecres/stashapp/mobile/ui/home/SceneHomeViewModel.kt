@@ -3,19 +3,30 @@ package com.github.damontecres.stashapp.mobile.ui.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.Optional
 import com.github.damontecres.stashapp.mobile.api.FindSavedFiltersQuery
-import com.github.damontecres.stashapp.mobile.api.FindScenesQuery
+import com.github.damontecres.stashapp.mobile.api.FindSceneCountQuery
 import com.github.damontecres.stashapp.mobile.api.type.FilterMode
 import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
 import com.github.damontecres.stashapp.mobile.util.FilterParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
 
 enum class PlaylistSortField {
@@ -50,6 +61,8 @@ class SceneHomeViewModel : ViewModel() {
     private var currentUsername = ""
     private var currentPassword = ""
     private var sharedPrefsContext: Context? = null
+    private var loadPlaylistsJob: Job? = null
+    private var sceneCountsJob: Job? = null
 
     fun init(
         context: Context,
@@ -59,7 +72,10 @@ class SceneHomeViewModel : ViewModel() {
         password: String = ""
     ) {
         sharedPrefsContext = context.applicationContext
-        val serverChanged = currentServerUrl != serverUrl || currentApiKey != apiKey
+        val serverChanged = currentServerUrl != serverUrl ||
+            currentApiKey != apiKey ||
+            currentUsername != username ||
+            currentPassword != password
         currentServerUrl = serverUrl
         currentApiKey = apiKey
         currentUsername = username
@@ -75,18 +91,22 @@ class SceneHomeViewModel : ViewModel() {
     }
 
     fun setSortField(field: PlaylistSortField) {
-        _state.value = _state.value.copy(
-            activeSortField = field,
-            playlists = sortPlaylists(_state.value.playlists, field, _state.value.activeDirection)
-        )
+        _state.update { curr ->
+            curr.copy(
+                activeSortField = field,
+                playlists = sortPlaylists(curr.playlists, field, curr.activeDirection)
+            )
+        }
     }
 
     fun toggleSortDirection() {
-        val newDirection = if (_state.value.activeDirection == SortDirectionEnum.DESC) SortDirectionEnum.ASC else SortDirectionEnum.DESC
-        _state.value = _state.value.copy(
-            activeDirection = newDirection,
-            playlists = sortPlaylists(_state.value.playlists, _state.value.activeSortField, newDirection)
-        )
+        _state.update { curr ->
+            val newDirection = if (curr.activeDirection == SortDirectionEnum.DESC) SortDirectionEnum.ASC else SortDirectionEnum.DESC
+            curr.copy(
+                activeDirection = newDirection,
+                playlists = sortPlaylists(curr.playlists, curr.activeSortField, newDirection)
+            )
+        }
     }
 
     private fun sortPlaylists(
@@ -139,29 +159,30 @@ class SceneHomeViewModel : ViewModel() {
 
         prefs.edit().putStringSet("pinned_playlists", currentPinned).apply()
 
-        val updated = _state.value.playlists.map { item ->
-            if (item.id == playlistId) {
-                val isUserPinned = currentPinned.contains(playlistId)
-                item.copy(
-                    isUserPinned = isUserPinned,
-                    isPinned = item.isPermanentPinned || isUserPinned
-                )
-            } else {
-                item
+        _state.update { curr ->
+            val updated = curr.playlists.map { item ->
+                if (item.id == playlistId) {
+                    val isUserPinned = currentPinned.contains(playlistId)
+                    item.copy(
+                        isUserPinned = isUserPinned,
+                        isPinned = item.isPermanentPinned || isUserPinned
+                    )
+                } else {
+                    item
+                }
             }
+            curr.copy(playlists = sortPlaylists(updated, curr.activeSortField, curr.activeDirection))
         }
-
-        _state.value = _state.value.copy(
-            playlists = sortPlaylists(updated, _state.value.activeSortField, _state.value.activeDirection)
-        )
     }
 
     private fun loadPlaylists() {
         if (currentServerUrl.isBlank()) return
 
-        viewModelScope.launch(Dispatchers.IO) {
+        loadPlaylistsJob?.cancel()
+        sceneCountsJob?.cancel()
+        loadPlaylistsJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.value = _state.value.copy(isLoading = true, error = null)
+                _state.update { it.copy(isLoading = true, error = null) }
                 val apolloClient = StashMobileClient.createApolloClient(
                     currentServerUrl,
                     currentApiKey,
@@ -173,7 +194,7 @@ class SceneHomeViewModel : ViewModel() {
                     FindSavedFiltersQuery(mode = FilterMode.SCENES)
                 ).execute()
 
-                val savedFilters = response.data?.findSavedFilters.orEmpty()
+                val savedFilters = response.requireData("Failed to load playlists").findSavedFilters
                 val pinnedSet = getPinnedIds()
 
                 val allScenesItem = PlaylistUiItem(
@@ -196,61 +217,85 @@ class SceneHomeViewModel : ViewModel() {
                 }
 
                 val combined = listOf(allScenesItem) + filterItems
-                val sortedList = sortPlaylists(combined, _state.value.activeSortField, _state.value.activeDirection)
+                _state.update { curr ->
+                    curr.copy(
+                        isLoading = false,
+                        error = null,
+                        playlists = sortPlaylists(combined, curr.activeSortField, curr.activeDirection)
+                    )
+                }
 
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    playlists = sortedList
-                )
-
-                // Fetch total scene counts for playlists in background
+                // Fetch total scene counts concurrently using a lightweight count-only query
                 fetchSceneCounts(apolloClient, combined)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load playlists")
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = e.localizedMessage ?: "Failed to load playlists"
-                )
+                _state.update { curr ->
+                    curr.copy(
+                        isLoading = false,
+                        error = e.toGraphQLUserMessage("Failed to load playlists")
+                    )
+                }
             }
         }
     }
 
     private fun fetchSceneCounts(
-        apolloClient: com.apollographql.apollo.ApolloClient,
+        apolloClient: ApolloClient,
         items: List<PlaylistUiItem>
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val updatedItems = items.map { item ->
-                try {
-                    val savedFind = item.savedFilter?.savedFilter?.find_filter
-                    val objectFilter = item.savedFilter?.savedFilter?.object_filter
-                    val sceneFilter = FilterParser.convertSceneFilterType(objectFilter)
+        sceneCountsJob?.cancel()
+        sceneCountsJob = viewModelScope.launch(Dispatchers.IO) {
+            val semaphore = Semaphore(MAX_CONCURRENT_COUNT_QUERIES)
+            val countsById = coroutineScope {
+                items.map { item ->
+                    async {
+                        semaphore.withPermit {
+                            try {
+                                val savedFind = item.savedFilter?.savedFilter?.find_filter
+                                val objectFilter = item.savedFilter?.savedFilter?.object_filter
+                                val sceneFilter = FilterParser.convertSceneFilterType(objectFilter)
 
-                    val findFilter = FindFilterType(
-                        q = if (!savedFind?.q.isNullOrBlank()) Optional.present(savedFind.q) else Optional.absent(),
-                        sort = if (!savedFind?.sort.isNullOrBlank()) Optional.present(savedFind.sort) else Optional.absent(),
-                        direction = if (savedFind?.direction != null) Optional.present(savedFind.direction) else Optional.absent(),
-                        per_page = Optional.present(1)
-                    )
+                                val findFilter = FindFilterType(
+                                    q = if (!savedFind?.q.isNullOrBlank()) Optional.present(savedFind.q) else Optional.absent(),
+                                    per_page = Optional.present(1)
+                                )
 
-                    val response = apolloClient.query(
-                        FindScenesQuery(
-                            filter = findFilter,
-                            scene_filter = sceneFilter,
-                            ids = null
-                        )
-                    ).execute()
+                                val response = apolloClient.query(
+                                    FindSceneCountQuery(
+                                        filter = findFilter,
+                                        scene_filter = sceneFilter,
+                                        ids = null
+                                    )
+                                ).execute()
 
-                    val count = response.data?.findScenes?.count ?: 0
-                    item.copy(sceneCount = count)
-                } catch (e: Exception) {
-                    item
+                                val count = response.requireData("Failed to load count").findScenes.count
+                                item.id to count
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.w(e, "Failed to fetch scene count for playlist ${item.id}")
+                                item.id to null
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }.toMap()
+
+            _state.update { curr ->
+                val merged = curr.playlists.map { item ->
+                    val count = countsById[item.id]
+                    if (count != null) item.copy(sceneCount = count) else item
                 }
+                curr.copy(
+                    playlists = sortPlaylists(merged, curr.activeSortField, curr.activeDirection)
+                )
             }
-
-            _state.value = _state.value.copy(
-                playlists = sortPlaylists(updatedItems, _state.value.activeSortField, _state.value.activeDirection)
-            )
         }
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_COUNT_QUERIES = 4
     }
 }

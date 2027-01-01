@@ -10,10 +10,15 @@ import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
 import com.github.damontecres.stashapp.mobile.api.type.IntCriterionInput
 import com.github.damontecres.stashapp.mobile.api.type.SceneFilterType
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.LocalDate
@@ -53,15 +58,18 @@ class OCountDashboardViewModel : ViewModel() {
     private val _state = MutableStateFlow(OAnalyticsState(isLoading = true))
     val state: StateFlow<OAnalyticsState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+
     fun loadAnalytics(
         serverUrl: String,
         apiKey: String,
         username: String = "",
         password: String = ""
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                _state.value = _state.value.copy(isLoading = true, error = null)
+                _state.update { it.copy(isLoading = true, error = null) }
                 val apolloClient = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
 
                 val sceneFilter = SceneFilterType(
@@ -85,12 +93,7 @@ class OCountDashboardViewModel : ViewModel() {
                     )
                 ).execute()
 
-                if (response.hasErrors()) {
-                    val err = response.errors?.firstOrNull()?.message ?: "GraphQL error"
-                    throw Exception(err)
-                }
-
-                val scenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
+                val scenes = response.requireData("Failed to load O analytics").findScenes.scenes.map { it.slimSceneData }
 
                 var totalO = 0
                 val monthlyMap = mutableMapOf<String, Int>()
@@ -230,12 +233,16 @@ class OCountDashboardViewModel : ViewModel() {
                     gapEvents = gapItems,
                     longestGapDays = maxGap
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load O analytics")
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = e.localizedMessage ?: "Unknown error occurred"
-                )
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        error = e.toGraphQLUserMessage("Failed to load O analytics")
+                    )
+                }
             }
         }
     }

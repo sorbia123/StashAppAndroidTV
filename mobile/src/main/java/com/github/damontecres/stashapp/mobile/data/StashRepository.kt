@@ -1,23 +1,18 @@
 package com.github.damontecres.stashapp.mobile.data
 
 import com.apollographql.apollo.ApolloClient
-import com.github.damontecres.stashapp.mobile.api.CreatePerformerMutation
-import com.github.damontecres.stashapp.mobile.api.CreateTagMutation
-import com.github.damontecres.stashapp.mobile.api.FindPerformersQuery
 import com.github.damontecres.stashapp.mobile.api.FindSavedFiltersQuery
+import com.github.damontecres.stashapp.mobile.api.FindSceneCountQuery
 import com.github.damontecres.stashapp.mobile.api.FindScenesQuery
-import com.github.damontecres.stashapp.mobile.api.FindTagsQuery
 import com.github.damontecres.stashapp.mobile.api.SceneAddPlayCountMutation
 import com.github.damontecres.stashapp.mobile.api.SceneSaveActivityMutation
-import com.github.damontecres.stashapp.mobile.api.UpdateSceneMutation
 import com.github.damontecres.stashapp.mobile.api.fragment.SlimSceneData
 import com.github.damontecres.stashapp.mobile.api.type.FilterMode
 import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
-import com.github.damontecres.stashapp.mobile.api.type.PerformerCreateInput
 import com.github.damontecres.stashapp.mobile.api.type.SceneFilterType
-import com.github.damontecres.stashapp.mobile.api.type.SceneUpdateInput
-import com.github.damontecres.stashapp.mobile.api.type.TagCreateInput
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.throwIfError
 import kotlinx.coroutines.flow.Flow
 
 class StashRepository(private val userPreferencesRepository: UserPreferencesRepository) {
@@ -49,14 +44,29 @@ class StashRepository(private val userPreferencesRepository: UserPreferencesRepo
             )
         ).execute()
 
-        if (response.hasErrors()) {
-            val err = response.errors?.firstOrNull()?.message ?: "GraphQL error fetching scenes"
-            throw Exception(err)
-        }
-
-        val scenes = response.data?.findScenes?.scenes?.map { it.slimSceneData }.orEmpty()
-        val count = response.data?.findScenes?.count ?: scenes.size
+        val data = response.requireData("Failed to fetch scenes")
+        val scenes = data.findScenes.scenes.map { it.slimSceneData }
+        val count = data.findScenes.count
         return Pair(scenes, count)
+    }
+
+    suspend fun fetchSceneCount(
+        userPrefs: UserPreferences,
+        filter: FindFilterType?,
+        sceneFilter: SceneFilterType?,
+        ids: List<String>? = null
+    ): Int {
+        val client = getApolloClient(userPrefs)
+        val response = client.query(
+            FindSceneCountQuery(
+                filter = filter,
+                scene_filter = sceneFilter,
+                ids = ids
+            )
+        ).execute()
+
+        val data = response.requireData("Failed to fetch scene count")
+        return data.findScenes.count
     }
 
     suspend fun saveSceneActivity(
@@ -69,13 +79,14 @@ class StashRepository(private val userPreferencesRepository: UserPreferencesRepo
         val resumeTimeSec = (positionMs / 1000.0).coerceAtLeast(0.0)
         val playDurationSec = if (durationMs > 0) durationMs / 1000.0 else null
 
-        client.mutation(
+        val response = client.mutation(
             SceneSaveActivityMutation(
                 scene_id = sceneId,
                 resume_time = resumeTimeSec,
                 play_duration = playDurationSec
             )
         ).execute()
+        response.throwIfError("Failed to save scene activity")
     }
 
     suspend fun incrementPlayCount(
@@ -91,12 +102,14 @@ class StashRepository(private val userPreferencesRepository: UserPreferencesRepo
                 times = listOf(nowIso)
             )
         ).execute()
+        response.throwIfError("Failed to increment play count")
         return response.data?.sceneAddPlay?.count
     }
 
     suspend fun fetchSavedFilters(userPrefs: UserPreferences): List<FindSavedFiltersQuery.FindSavedFilter> {
         val client = getApolloClient(userPrefs)
         val response = client.query(FindSavedFiltersQuery(mode = FilterMode.SCENES)).execute()
-        return response.data?.findSavedFilters.orEmpty()
+        val data = response.requireData("Failed to fetch saved filters")
+        return data.findSavedFilters
     }
 }

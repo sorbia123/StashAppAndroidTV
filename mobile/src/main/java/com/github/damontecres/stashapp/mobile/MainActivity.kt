@@ -1,6 +1,7 @@
 package com.github.damontecres.stashapp.mobile
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -39,24 +40,31 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val isAppLockedState = mutableStateOf(false)
-    private var pinCodeValue: String? = null
+    private val pinCodeState = mutableStateOf<String?>(null)
+    private lateinit var mobilePrefs: SharedPreferences
+    private val pinPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        if (key == "pin_code") {
+            val updatedPin = prefs.getString("pin_code", null)
+            pinCodeState.value = updatedPin
+            if (updatedPin.isNullOrBlank()) {
+                isAppLockedState.value = false
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val sharedPrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
-        val allowScreenshots = sharedPrefs.getBoolean("allow_screenshots", false)
+        mobilePrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
+        mobilePrefs.registerOnSharedPreferenceChangeListener(pinPrefListener)
+        val allowScreenshots = mobilePrefs.getBoolean("allow_screenshots", false)
         if (allowScreenshots) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
 
-        pinCodeValue = sharedPrefs.getString("pin_code", null)
-
-        if (!pinCodeValue.isNullOrBlank()) {
-            isAppLockedState.value = true
-        }
+        lockIfPinConfigured()
 
         setContent {
             val sharedPrefs = remember { getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE) }
@@ -116,22 +124,12 @@ class MainActivity : ComponentActivity() {
                     var isServerConfigured by remember {
                         mutableStateOf(serverUrl.isNotBlank())
                     }
+                    val currentPin by pinCodeState
                     var isPinConfigured by remember {
-                        mutableStateOf(!pinCodeValue.isNullOrBlank())
+                        mutableStateOf(!currentPin.isNullOrBlank())
                     }
                     val isLocked by isAppLockedState
-
-                    val initialDestination = remember(isServerConfigured, isPinConfigured, isLocked) {
-                        when {
-                            !isServerConfigured -> MobileDestination.ServerSetup
-                            !isPinConfigured -> MobileDestination.PinSetup
-                            isLocked && !pinCodeValue.isNullOrBlank() -> MobileDestination.PinUnlock
-                            else -> MobileDestination.Home
-                        }
-                    }
-
-                    val navController = rememberNavController<MobileDestination>(startDestination = initialDestination)
-                    NavBackHandler(navController)
+                    val shouldShowPinUnlock = isServerConfigured && isLocked && !currentPin.isNullOrBlank()
 
                     val tagListState = rememberLazyListState()
                     val performerListState = rememberLazyListState()
@@ -141,7 +139,26 @@ class MainActivity : ComponentActivity() {
                     val playlistGridState = rememberLazyGridState()
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        NavHost(controller = navController) { destination ->
+                        if (shouldShowPinUnlock) {
+                            PinUnlockScreen(
+                                correctPin = currentPin.orEmpty(),
+                                onPinUnlocked = {
+                                    isAppLockedState.value = false
+                                }
+                            )
+                        } else {
+                            val initialDestination = remember(isServerConfigured, isPinConfigured) {
+                                when {
+                                    !isServerConfigured -> MobileDestination.ServerSetup
+                                    !isPinConfigured -> MobileDestination.PinSetup
+                                    else -> MobileDestination.Home
+                                }
+                            }
+
+                            val navController = rememberNavController<MobileDestination>(startDestination = initialDestination)
+                            NavBackHandler(navController)
+
+                            NavHost(controller = navController) { destination ->
                                 when (destination) {
                                     is MobileDestination.ServerSetup -> {
                                         ServerSetupScreen(
@@ -161,9 +178,9 @@ class MainActivity : ComponentActivity() {
                                                     .putString("password", newPassword)
                                                     .apply()
                                                 isServerConfigured = true
-                                                isPinConfigured = !pinCodeValue.isNullOrBlank()
+                                                isPinConfigured = !currentPin.isNullOrBlank()
                                                 navController.popUpTo { true }
-                                                val nextDest = if (!pinCodeValue.isNullOrBlank()) MobileDestination.Home else MobileDestination.PinSetup
+                                                val nextDest = if (!currentPin.isNullOrBlank()) MobileDestination.Home else MobileDestination.PinSetup
                                                 navController.navigate(nextDest)
                                             }
                                         )
@@ -171,7 +188,7 @@ class MainActivity : ComponentActivity() {
                                     is MobileDestination.PinSetup -> {
                                         PinSetupScreen(
                                             onPinConfigured = { pin ->
-                                                pinCodeValue = pin
+                                                pinCodeState.value = pin
                                                 sharedPrefs.edit()
                                                     .putString("pin_code", pin)
                                                     .putBoolean("pin_setup_done", true)
@@ -185,7 +202,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     is MobileDestination.PinUnlock -> {
                                         PinUnlockScreen(
-                                            correctPin = pinCodeValue.orEmpty(),
+                                            correctPin = currentPin.orEmpty(),
                                             onPinUnlocked = {
                                                 isAppLockedState.value = false
                                                 navController.popUpTo { true }
@@ -596,17 +613,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        lockIfPinConfigured()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        lockIfPinConfigured()
+        super.onStop()
+    }
 
     override fun onResume() {
         super.onResume()
-        val sharedPrefs = getSharedPreferences("stash_mobile_prefs", Context.MODE_PRIVATE)
-        val allowScreenshots = sharedPrefs.getBoolean("allow_screenshots", false)
+        val allowScreenshots = mobilePrefs.getBoolean("allow_screenshots", false)
         if (allowScreenshots) {
-            val enabledAt = sharedPrefs.getLong("allow_screenshots_timestamp", System.currentTimeMillis())
+            val enabledAt = mobilePrefs.getLong("allow_screenshots_timestamp", System.currentTimeMillis())
             val elapsed = System.currentTimeMillis() - enabledAt
             val timeoutMs = 10 * 60 * 1000L
             if (elapsed >= timeoutMs) {
-                sharedPrefs.edit()
+                mobilePrefs.edit()
                     .putBoolean("allow_screenshots", false)
                     .remove("allow_screenshots_timestamp")
                     .apply()
@@ -617,9 +644,17 @@ class MainActivity : ComponentActivity() {
         } else {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
-        pinCodeValue = sharedPrefs.getString("pin_code", null)
-        if (!pinCodeValue.isNullOrBlank() && sharedPrefs.contains("pin_setup_done")) {
-            isAppLockedState.value = true
-        }
+        lockIfPinConfigured()
+    }
+
+    override fun onDestroy() {
+        mobilePrefs.unregisterOnSharedPreferenceChangeListener(pinPrefListener)
+        super.onDestroy()
+    }
+
+    private fun lockIfPinConfigured() {
+        val savedPin = mobilePrefs.getString("pin_code", null)
+        pinCodeState.value = savedPin
+        isAppLockedState.value = !savedPin.isNullOrBlank()
     }
 }

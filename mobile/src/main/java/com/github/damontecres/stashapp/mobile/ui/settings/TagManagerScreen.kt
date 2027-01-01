@@ -26,9 +26,15 @@ import com.github.damontecres.stashapp.mobile.api.type.FindFilterType
 import com.github.damontecres.stashapp.mobile.api.type.TagCreateInput
 import com.github.damontecres.stashapp.mobile.api.type.TagUpdateInput
 import com.github.damontecres.stashapp.mobile.api.type.SortDirectionEnum
+import android.widget.Toast
 import com.github.damontecres.stashapp.mobile.net.StashMobileClient
+import com.github.damontecres.stashapp.mobile.net.requireData
+import com.github.damontecres.stashapp.mobile.net.throwIfError
+import com.github.damontecres.stashapp.mobile.net.toGraphQLUserMessage
 import com.github.damontecres.stashapp.mobile.ui.home.BackArrowIcon
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +85,7 @@ fun TagManagerScreen(
     var quickAddInput by remember { mutableStateOf("") }
     var quickAddSuggestions by remember { mutableStateOf<List<FindTagsQuery.Tag>>(emptyList()) }
     var showQuickAddSuggestions by remember { mutableStateOf(false) }
+    var quickAddSearchJob by remember { mutableStateOf<Job?>(null) }
 
     // All Tags search & sort state
     var searchQuery by remember { mutableStateOf(state.searchQuery) }
@@ -297,10 +304,18 @@ fun TagManagerScreen(
                                                             scope.launch(Dispatchers.IO) {
                                                                 try {
                                                                     val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                                                    client.mutation(TagDestroyMutation(input = com.github.damontecres.stashapp.mobile.api.type.TagDestroyInput(id = tag.id))).execute()
-                                                                    viewModel.refresh(serverUrl, apiKey, username, password)
+                                                                    val response = client.mutation(TagDestroyMutation(input = com.github.damontecres.stashapp.mobile.api.type.TagDestroyInput(id = tag.id))).execute()
+                                                                    response.throwIfError("Failed to delete tag")
+                                                                    withContext(Dispatchers.Main) {
+                                                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                                                    }
+                                                                } catch (e: CancellationException) {
+                                                                    throw e
                                                                 } catch (e: Exception) {
                                                                     Timber.e(e, "Failed to delete tag")
+                                                                    withContext(Dispatchers.Main) {
+                                                                        Toast.makeText(context, e.toGraphQLUserMessage("Failed to delete tag"), Toast.LENGTH_SHORT).show()
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -351,9 +366,11 @@ fun TagManagerScreen(
                                 onValueChange = { query ->
                                     quickAddInput = query
                                     showQuickAddSuggestions = query.isNotBlank()
+                                    quickAddSearchJob?.cancel()
                                     if (query.isNotBlank()) {
-                                        scope.launch(Dispatchers.IO) {
+                                        quickAddSearchJob = scope.launch(Dispatchers.IO) {
                                             try {
+                                                delay(250.milliseconds)
                                                 val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
                                                 val response = client.query(
                                                     FindTagsQuery(
@@ -362,10 +379,12 @@ fun TagManagerScreen(
                                                         ids = null
                                                     )
                                                 ).execute()
-                                                val tags = response.data?.findTags?.tags.orEmpty()
+                                                val tags = response.requireData("Failed to search tags").findTags.tags
                                                 withContext(Dispatchers.Main) {
                                                     quickAddSuggestions = tags
                                                 }
+                                            } catch (e: CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
                                                 Timber.e(e, "Failed to search tags")
                                             }
@@ -486,11 +505,19 @@ fun TagManagerScreen(
                             scope.launch(Dispatchers.IO) {
                                 try {
                                     val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                    client.mutation(CreateTagMutation(input = TagCreateInput(name = name))).execute()
-                                    showCreateDialog = false
-                                    viewModel.refresh(serverUrl, apiKey, username, password)
+                                    val response = client.mutation(CreateTagMutation(input = TagCreateInput(name = name))).execute()
+                                    response.throwIfError("Failed to create tag")
+                                    withContext(Dispatchers.Main) {
+                                        showCreateDialog = false
+                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     Timber.e(e, "Failed to create tag")
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, e.toGraphQLUserMessage("Failed to create tag"), Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
@@ -530,7 +557,7 @@ fun TagManagerScreen(
                             scope.launch(Dispatchers.IO) {
                                 try {
                                     val client = StashMobileClient.createApolloClient(serverUrl, apiKey, username, password)
-                                    client.mutation(
+                                    val response = client.mutation(
                                         TagUpdateMutation(
                                             input = TagUpdateInput(
                                                 id = target.id,
@@ -538,10 +565,18 @@ fun TagManagerScreen(
                                             )
                                         )
                                     ).execute()
-                                    editTagTarget = null
-                                    viewModel.refresh(serverUrl, apiKey, username, password)
+                                    response.throwIfError("Failed to update tag")
+                                    withContext(Dispatchers.Main) {
+                                        editTagTarget = null
+                                        viewModel.refresh(serverUrl, apiKey, username, password)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     Timber.e(e, "Failed to update tag")
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, e.toGraphQLUserMessage("Failed to update tag"), Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
